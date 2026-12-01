@@ -28,7 +28,7 @@ export default function ProgramSection() {
   const topicCount = programs.reduce((sum, p) => sum + p.topics.length, 0);
 
   return (
-    <section id="program" className="bg-[#F4F4F4] border-b border-[#E0E0E0]">
+    <section id="program" className="scroll-mt-[68px] bg-[#F4F4F4] border-b border-[#E0E0E0]">
       <div className="max-w-[1200px] mx-auto px-5 sm:px-10 py-16 md:py-24 flex flex-col gap-12">
         <div className="flex flex-wrap justify-between items-end gap-6">
           <div className="flex flex-col gap-4 max-w-[620px]">
