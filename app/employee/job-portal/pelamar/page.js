@@ -1060,7 +1060,7 @@ export default function JobPortalCandidatesPage() {
 
   const goToPage = (next) => {
     setPageState({ page: Math.min(totalPages, Math.max(1, next)), key: pageKey });
-    tableTopRef.current?.scrollIntoView({ block: 'start' });
+    tableTopRef.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
   };
 
   const handleSort = (colKey) => {

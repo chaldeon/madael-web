@@ -14,6 +14,7 @@ export default function Navbar() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const isHome = pathname === '/';
   const isAbout = pathname === '/about';
+  const isTraining = pathname === '/training';
   const SHOW_KARIR = true;
   const SHOW_EMPLOYEE = true;
   const toolLinks = [
@@ -66,6 +67,17 @@ export default function Navbar() {
             }`}
           >
             {lang === 'id' ? 'Tentang Kami ' : 'About Us'}
+          </Link>
+        </li>
+
+        <li className="flex items-center h-5">
+          <Link
+            href="/training"
+            className={`text-sm leading-5 tracking-[0.02em] no-underline transition-colors ${
+              isTraining ? 'text-black' : 'text-[#6B6B6B] hover:text-black'
+            }`}
+          >
+            Training
           </Link>
         </li>
 
@@ -203,6 +215,18 @@ export default function Navbar() {
                 }`}
               >
                 {lang === 'id' ? 'Tentang Kami' : 'About Us'}
+              </Link>
+            </li>
+
+            <li>
+              <Link
+                href="/training"
+                onClick={closeAll}
+                className={`block px-6 py-3 text-sm no-underline transition-colors ${
+                  isTraining ? 'text-black bg-[#FAFAFA]' : 'text-[#6B6B6B]'
+                }`}
+              >
+                Training
               </Link>
             </li>
 

@@ -40,7 +40,7 @@ export default function TicketDetail({ id, onBack, onChanged }) {
   }, [load]);
 
   useEffect(() => {
-    if (data) endRef.current?.scrollIntoView({ block: 'end' });
+    if (data) endRef.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
   }, [data]);
 
   const handleReply = async (e) => {

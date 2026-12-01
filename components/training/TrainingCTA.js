@@ -10,7 +10,7 @@ export default function TrainingCTA() {
   const id = lang === 'id';
 
   return (
-    <section id="kontak" className="relative bg-[#111]">
+    <section id="kontak" className="relative scroll-mt-[68px] bg-[#111]">
       <div className="absolute top-0 left-0 w-1 h-full bg-madael-red" />
       <div className="max-w-[1200px] mx-auto px-5 sm:px-10 py-16 md:py-24 flex flex-wrap items-center justify-between gap-12">
         <div className="flex-[1_1_480px] flex flex-col gap-4">

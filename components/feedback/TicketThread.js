@@ -37,7 +37,7 @@ export default function TicketThread({ id, onRead }) {
   }, [load]);
 
   useEffect(() => {
-    if (data) endRef.current?.scrollIntoView({ block: 'end' });
+    if (data) endRef.current?.scrollIntoView({ behavior: 'instant', block: 'end' });
   }, [data]);
 
   const handleSend = async (e) => {

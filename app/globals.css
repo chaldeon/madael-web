@@ -24,6 +24,13 @@
   }
 }
 
+/* Scroll halus untuk anchor (mis. tombol "Lihat Program"); dimatikan bila pengguna memilih reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
 body {
   background: var(--background);
   color: var(--foreground);

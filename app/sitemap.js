@@ -7,6 +7,7 @@ export default async function sitemap() {
   const staticRoutes = [
     { url: `${BASE_URL}/`, changeFrequency: 'weekly', priority: 1 },
     { url: `${BASE_URL}/about`, changeFrequency: 'monthly', priority: 0.7 },
+    { url: `${BASE_URL}/training`, changeFrequency: 'monthly', priority: 0.7 },
     { url: `${BASE_URL}/karir`, changeFrequency: 'daily', priority: 0.9 },
     { url: `${BASE_URL}/kalkulator-pph21`, changeFrequency: 'monthly', priority: 0.8 },
     { url: `${BASE_URL}/kalkulator-bpjs`, changeFrequency: 'monthly', priority: 0.8 },
