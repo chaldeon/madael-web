@@ -35,7 +35,7 @@ export default function ContactSection() {
                 rel="noopener noreferrer"
                 className="text-black no-underline hover:text-madael-red transition-colors"
               >
-                (+62) 851 2154 8247
+                (+62) 895 4032 32173
               </a>
             </div>
           </div>

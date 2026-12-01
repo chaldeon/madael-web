@@ -28,7 +28,7 @@ export default function CalculatorDevWarning() {
           <span className="font-semibold">{t.label}:</span> {t.message}
         </p>
         <a
-          href="https://wa.me/6285121548247?text=Halo%20Madael%20Consult%2C%20saya%20menemukan%20kemungkinan%20kesalahan%20di%20kalkulator."
+          href="https://wa.me/62895403232173?text=Halo%20Madael%20Consult%2C%20saya%20menemukan%20kemungkinan%20kesalahan%20di%20kalkulator."
           target="_blank"
           rel="noopener noreferrer"
           className="text-xs sm:text-sm font-medium text-[#C1272D] underline underline-offset-2 hover:text-black transition-colors whitespace-nowrap"
