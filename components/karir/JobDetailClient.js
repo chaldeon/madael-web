@@ -14,6 +14,7 @@ import {
   formatSalaryRange,
 } from '@/lib/jobListingOptions';
 import { isPastDeadline } from '@/lib/jobStatus';
+import { REFERRAL_QUERY_PARAM } from '@/lib/freelancerReferral';
 
 const translations = {
   id: {
@@ -81,7 +82,11 @@ export default function JobDetailClient({ initialJob = null }) {
   }, [slug, initialJob]);
 
   const handleShare = async () => {
-    const url = window.location.href;
+    // Buang ?ref= supaya kode referral milik orang lain tidak ikut tersebar
+    // lewat link yang dibagikan kandidat.
+    const shareUrl = new URL(window.location.href);
+    shareUrl.searchParams.delete(REFERRAL_QUERY_PARAM);
+    const url = shareUrl.toString();
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);

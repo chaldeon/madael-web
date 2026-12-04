@@ -1,9 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { useLanguage } from '@/context/LanguageContext';
 import { HONEYPOT_FIELD } from '@/lib/antiSpam';
+import { REFERRAL_QUERY_PARAM, normalizeReferralCodeInput } from '@/lib/freelancerReferral';
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_LABEL } from '@/lib/uploadLimits';
+
+// Query string halaman dibaca lewat useSyncExternalStore: snapshot server selalu ''
+// (HTML ISR sama untuk semua pengunjung), snapshot browser dipakai setelah hidrasi
+// tanpa mismatch dan tanpa setState di dalam effect.
+const subscribeNoop = () => () => {};
+const getBrowserSearch = () => window.location.search;
+const getServerSearch = () => '';
 
 const translations = {
   id: {
@@ -12,6 +20,7 @@ const translations = {
     fieldName: 'Nama Lengkap',
     fieldEmail: 'Email',
     fieldPhone: 'Nomor Telepon',
+    fieldReferral: 'Kode Referral (opsional)',
     fieldPosition: 'Posisi yang Diminati',
     fieldPositionPlaceholder: 'Contoh: HR Business Partner, Legal Officer',
     fieldCV: `Upload CV (PDF, maks. ${UPLOAD_MAX_LABEL})`,
@@ -40,6 +49,7 @@ const translations = {
     fieldName: 'Full Name',
     fieldEmail: 'Email',
     fieldPhone: 'Phone Number',
+    fieldReferral: 'Referral Code (optional)',
     fieldPosition: 'Position of Interest',
     fieldPositionPlaceholder: 'e.g. HR Business Partner, Legal Officer',
     fieldCV: `Upload CV (PDF, max ${UPLOAD_MAX_LABEL})`,
@@ -88,6 +98,17 @@ export default function JobApplyForm({
   const [formError, setFormError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+
+  // Kode referral dari link (?ref=) dibaca di browser setelah halaman tampil,
+  // BUKAN lewat searchParams server / useSearchParams, supaya halaman publik
+  // tetap ISR (di-cache). Nilai dari link hanya default: begitu kandidat mengetik
+  // atau mengosongkan kolom, nilai ketikannya yang dipakai (null = belum diubah).
+  const search = useSyncExternalStore(subscribeNoop, getBrowserSearch, getServerSearch);
+  const referralFromLink = normalizeReferralCodeInput(
+    new URLSearchParams(search).get(REFERRAL_QUERY_PARAM)
+  );
+  const [referralEdit, setReferralEdit] = useState(null);
+  const referralValue = referralEdit ?? referralFromLink;
 
   const handleAnswerChange = (index, value) => {
     setAnswers((prev) => ({ ...prev, [index]: value }));
@@ -144,6 +165,9 @@ export default function JobApplyForm({
       payload.append('telepon', form.telepon);
       payload.append(HONEYPOT_FIELD, honeypot);
 
+      const referralCode = normalizeReferralCodeInput(referralValue);
+      if (referralCode) payload.append('referral_code', referralCode);
+
       if (isGeneral) {
         // Tidak mengirim job_id -> API memperlakukan ini sebagai lamaran umum
         // (folder Google Drive "Umum", job_id null di Supabase)
@@ -181,6 +205,7 @@ export default function JobApplyForm({
       } else {
         setSubmitted(true);
         setForm({ nama: '', email: '', telepon: '', posisi_minat: '' });
+        setReferralEdit('');
         setCvFile(null);
         setAnswers({});
       }
@@ -279,6 +304,24 @@ export default function JobApplyForm({
                 value={form.telepon}
                 onChange={handleFieldChange}
                 className={inputClass}
+              />
+            </div>
+
+            <div>
+              <label htmlFor={`${anchorId}-referral`} className={labelClass}>
+                {t.fieldReferral}
+              </label>
+              <input
+                id={`${anchorId}-referral`}
+                name="referral_code"
+                type="text"
+                maxLength={32}
+                autoComplete="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                value={referralValue}
+                onChange={(e) => setReferralEdit(e.target.value)}
+                className={`${inputClass} uppercase`}
               />
             </div>
 
