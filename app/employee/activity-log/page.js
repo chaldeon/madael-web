@@ -58,6 +58,7 @@ const AKSI_LABEL = {
   kirim_pesan_kandidat: 'Kirim Pesan ke Kandidat',
   ubah_status_pelamar: 'Ubah Status Pelamar',
   jadwal_interview_pelamar: 'Jadwalkan Interview Pelamar',
+  ubah_pic_pelamar: 'Ubah PIC Freelancer Pelamar',
   buat_lowongan: 'Buat Lowongan',
   ubah_lowongan: 'Ubah Lowongan',
   ubah_status_lowongan: 'Aktifkan/Nonaktifkan Lowongan',

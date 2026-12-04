@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef, Fragment } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, MessageSquare, Plus, Search, Send, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, MessageSquare, Plus, Search, Send, UserCog, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase-browser';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { JOB_PORTAL_KEYS, isJobPortalScoped } from '@/lib/jobPortalAccess';
@@ -17,6 +17,8 @@ import CvPreviewModal from '@/components/CvPreviewModal';
 import BulkApplicantActions from '@/components/job-portal/BulkApplicantActions';
 import PedomanRekrutmenNote from '@/components/job-portal/PedomanRekrutmenNote';
 import { findDuplicateApplications } from '@/lib/candidateDuplicates';
+import { PIC_FILTER_NONE, PIC_SOURCE, PIC_SOURCE_LABEL } from '@/lib/applicationPic';
+import { FREELANCER_STATUS } from '@/lib/freelancerModules';
 import { MAX_TAG_LENGTH, normalizeTags } from '@/lib/talentPoolTags';
 import { friendlyError, friendlyCaught } from '@/lib/errorMessage';
 import { fetchAllRows } from '@/lib/fetchAllRows';
@@ -360,6 +362,19 @@ export default function JobPortalCandidatesPage() {
   const [tagsById, setTagsById] = useState({});
   const [tagsLoadError, setTagsLoadError] = useState(null);
   const [tagBusyId, setTagBusyId] = useState(null);
+  // PIC Freelancer (FRE-TOOL-12): dibaca lewat route server (nama Freelancer tidak
+  // terbaca dari browser staf), bukan lewat select `applications` di bawah.
+  const [picById, setPicById] = useState({});
+  const [picState, setPicState] = useState('loading'); // 'loading' | 'ready' | 'error'
+  const [picLoadError, setPicLoadError] = useState(null);
+  const [picFreelancers, setPicFreelancers] = useState([]); // Freelancer aktif (akses penuh saja)
+  const [filterPic, setFilterPic] = useState('');
+  const [picApp, setPicApp] = useState(null); // lamaran yang PIC-nya sedang diubah
+  const [picSearch, setPicSearch] = useState('');
+  const [picChoice, setPicChoice] = useState(null);
+  const [picSaving, setPicSaving] = useState(false);
+  const [picError, setPicError] = useState(null);
+  const [picConfirm, setPicConfirm] = useState(null); // { freelancerId } menunggu konfirmasi ganti PIC referral
   const [updatingId, setUpdatingId] = useState(null);
   // Penolakan wajib beralasan: modal alasan dibuka saat status diubah ke "Ditolak".
   const [rejectApp, setRejectApp] = useState(null);
@@ -489,6 +504,21 @@ export default function JobPortalCandidatesPage() {
     setTagsById(Object.fromEntries((data || []).map((row) => [row.id, normalizeTags(row.tags)])));
   }, [supabase, scoped]);
 
+  const fetchPic = useCallback(async () => {
+    try {
+      const res = await fetch('/api/applications/pic');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || 'Gagal memuat PIC Freelancer.');
+      setPicById(json.assignments || {});
+      setPicFreelancers(Array.isArray(json.freelancers) ? json.freelancers : []);
+      setPicLoadError(null);
+      setPicState('ready');
+    } catch (err) {
+      setPicLoadError(friendlyCaught(err, 'Gagal memuat PIC Freelancer.'));
+      setPicState('error');
+    }
+  }, []);
+
   // Daftar interviewer = pemegang akses penuh (job_portal) + superadmin, ditambah
   // reviewer terbatas yang di-assign ke lowongan lamaran bersangkutan.
   const fetchInterviewers = useCallback(async () => {
@@ -531,7 +561,8 @@ export default function JobPortalCandidatesPage() {
     fetchApplications();
     fetchInterviewers();
     fetchTags();
-  }, [accessStatus, fetchApplications, fetchInterviewers, fetchTags]);
+    fetchPic();
+  }, [accessStatus, fetchApplications, fetchInterviewers, fetchTags, fetchPic]);
 
   // Interviewer yang boleh dipilih untuk satu lamaran.
   const interviewersFor = (app) => {
@@ -661,6 +692,82 @@ export default function JobPortalCandidatesPage() {
   };
   const handleAddTag = (id, raw) => updateTags(id, { add: raw });
   const handleRemoveTag = (id, tag) => updateTags(id, { remove: [tag] });
+
+  // --- PIC Freelancer (hanya akses penuh; reviewer terbatas cuma melihat) ---
+  const openPicDialog = (a) => {
+    setPicSearch('');
+    setPicError(null);
+    setPicConfirm(null);
+    setPicChoice(null);
+    setPicApp(a);
+  };
+  const closePicDialog = () => {
+    if (picSaving) return;
+    setPicApp(null);
+    setPicConfirm(null);
+  };
+
+  // Simpan lewat route server. freelancerId = null berarti kosongkan PIC.
+  const savePic = async (freelancerId) => {
+    if (!picApp) return;
+    const target = picApp;
+    const current = picById[target.id] || null;
+    setPicSaving(true);
+    setPicError(null);
+    try {
+      const res = await fetch(`/api/applications/${target.id}/pic`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ freelancerId, expectedFreelancerId: current?.freelancerId ?? null }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setPicError(json.error || 'Gagal menyimpan PIC Freelancer.');
+        // PIC sudah berubah di tempat lain: segarkan data supaya dialog tidak basi.
+        if (res.status === 409) fetchPic();
+        return;
+      }
+      setPicById((prev) => {
+        const next = { ...prev };
+        if (json.assignment) next[target.id] = json.assignment;
+        else delete next[target.id];
+        return next;
+      });
+      setToast({
+        type: 'success',
+        message: json.assignment
+          ? `PIC ${json.assignment.nama || 'Freelancer'} ditetapkan untuk ${target.nama}.`
+          : `PIC Freelancer ${target.nama} dikosongkan.`,
+      });
+      setPicApp(null);
+    } catch {
+      setPicError('Gagal menyimpan PIC Freelancer. Periksa koneksi Anda.');
+    } finally {
+      setPicSaving(false);
+      setPicConfirm(null);
+    }
+  };
+
+  // PIC hasil referral diganti/dikosongkan hanya setelah konfirmasi.
+  const requestSavePic = (freelancerId) => {
+    if (!picApp) return;
+    const current = picById[picApp.id];
+    if (current && current.freelancerId === freelancerId) {
+      setPicApp(null);
+      return;
+    }
+    if (current?.source === PIC_SOURCE.REFERRAL) {
+      setPicConfirm({ freelancerId });
+      return;
+    }
+    savePic(freelancerId);
+  };
+
+  const picCandidates = useMemo(() => {
+    const q = picSearch.trim().toLowerCase();
+    if (!q) return picFreelancers;
+    return picFreelancers.filter((f) => `${f.nama || ''} ${f.kode || ''}`.toLowerCase().includes(q));
+  }, [picFreelancers, picSearch]);
 
   const openNotes = (id) => {
     setNoteError(null);
@@ -993,6 +1100,37 @@ export default function JobPortalCandidatesPage() {
   // Tag terakhir dihapus -> filternya otomatis tidak berlaku, supaya daftar tidak kosong tanpa alasan.
   const activeTag = tagOptions.some((o) => o.tag === filterTag) ? filterTag : '';
 
+  // Opsi filter PIC: Freelancer yang memegang minimal satu lamaran yang dimuat.
+  const { picOptions, noPicCount } = useMemo(() => {
+    const byId = new Map();
+    let none = 0;
+    applications.forEach((a) => {
+      const p = picById[a.id];
+      if (!p) {
+        none += 1;
+        return;
+      }
+      const entry = byId.get(p.freelancerId) || {
+        id: p.freelancerId,
+        label: p.nama ? `${p.nama}${p.kode ? ` (${p.kode})` : ''}` : p.kode || 'Freelancer tidak dikenal',
+        count: 0,
+      };
+      entry.count += 1;
+      byId.set(p.freelancerId, entry);
+    });
+    return {
+      picOptions: Array.from(byId.values()).sort((a, b) => a.label.localeCompare(b.label)),
+      noPicCount: none,
+    };
+  }, [applications, picById]);
+
+  // Filter PIC hanya berlaku bila datanya termuat; Freelancer yang tak lagi memegang
+  // lamaran apa pun -> filter otomatis lepas (daftar tidak kosong tanpa alasan).
+  const activePicFilter =
+    picState === 'ready' && (filterPic === PIC_FILTER_NONE || picOptions.some((o) => o.id === filterPic))
+      ? filterPic
+      : '';
+
   // Index teks per pelamar, dibuat sekali setiap data berubah (bukan tiap ketikan).
   const searchIndex = useMemo(() => {
     const index = new Map();
@@ -1017,7 +1155,10 @@ export default function JobPortalCandidatesPage() {
       const matchJob = !filterJob || (filterJob === 'umum' ? !a.job_id : a.job_listings?.slug === filterJob);
       const matchStatus = !filterStatus || a.status === filterStatus;
       const matchTag = !activeTag || (tagsById[a.id] || []).includes(activeTag);
-      if (!matchJob || !matchStatus || !matchTag) return false;
+      const matchPic =
+        !activePicFilter ||
+        (activePicFilter === PIC_FILTER_NONE ? !picById[a.id] : picById[a.id]?.freelancerId === activePicFilter);
+      if (!matchJob || !matchStatus || !matchTag || !matchPic) return false;
 
       if (searchTerms.length === 0) return true;
       const entry = searchIndex.get(a.id);
@@ -1045,14 +1186,14 @@ export default function JobPortalCandidatesPage() {
       return 0;
     });
     return { filtered: sortDir === 'desc' ? sorted.reverse() : sorted, answerOnlyIds: answerOnly };
-  }, [applications, filterJob, filterStatus, activeTag, tagsById, searchTerms, searchIndex, searchInAnswers, sortField, sortDir]);
+  }, [applications, filterJob, filterStatus, activeTag, activePicFilter, picById, tagsById, searchTerms, searchIndex, searchInAnswers, sortField, sortDir]);
 
   // --- Pagination (client) ---
   // Filter, pencarian, atau urutan berubah -> kunci berubah -> kembali ke halaman 1
   // (tanpa effect). `page` juga dijepit ke rentang valid, jadi kalau jumlah hasil
   // berkurang (ubah status saat filter status aktif, muat ulang data) halaman
   // tidak pernah kosong.
-  const pageKey = [filterJob, filterStatus, activeTag, searchQuery, searchInAnswers, sortField, sortDir].join('\u0000');
+  const pageKey = [filterJob, filterStatus, activeTag, activePicFilter, searchQuery, searchInAnswers, sortField, sortDir].join('\u0000');
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const page = pageState.key === pageKey ? Math.min(pageState.page, totalPages) : 1;
   const pageStart = (page - 1) * PAGE_SIZE;
@@ -1184,7 +1325,7 @@ export default function JobPortalCandidatesPage() {
           </h1>
           <p className="text-sm text-[#6B6B6B] mt-1">
             {applications.length} total pelamar
-            {(filterJob || filterStatus || activeTag || searchTerms.length > 0) && ` · ${filtered.length} ditampilkan`}
+            {(filterJob || filterStatus || activeTag || activePicFilter || searchTerms.length > 0) && ` · ${filtered.length} ditampilkan`}
           </p>
         </div>
         <button
@@ -1253,6 +1394,16 @@ export default function JobPortalCandidatesPage() {
           </select>
         )}
 
+        {picState === 'ready' && (
+          <select value={activePicFilter} onChange={(e) => setFilterPic(e.target.value)} className={selectClass}>
+            <option value="">Semua PIC</option>
+            <option value={PIC_FILTER_NONE}>Tanpa PIC ({noPicCount})</option>
+            {picOptions.map(({ id, label, count }) => (
+              <option key={id} value={id}>{label} ({count})</option>
+            ))}
+          </select>
+        )}
+
         <label className="flex items-center gap-2 text-xs text-[#3D3D3D] cursor-pointer select-none">
           <input
             type="checkbox"
@@ -1266,6 +1417,15 @@ export default function JobPortalCandidatesPage() {
 
       {historyWarning && (
         <p className="mb-4 text-xs text-[#92700C] bg-[#FEF3C7] px-3 py-2">{historyWarning}</p>
+      )}
+
+      {picState === 'error' && (
+        <p className="mb-4 text-xs text-[#92700C] bg-[#FEF3C7] px-3 py-2">
+          {picLoadError}{' '}
+          <button type="button" onClick={fetchPic} className="font-medium underline hover:text-black">
+            Coba lagi
+          </button>
+        </p>
       )}
 
       {tagsLoadError && (
@@ -1336,6 +1496,7 @@ export default function JobPortalCandidatesPage() {
                 <th className="px-5 py-3 font-medium">Jawaban</th>
                 <th className="px-5 py-3 font-medium">Catatan</th>
                 <SortableHeader colKey="status" label="Status" sortField={sortField} sortDir={sortDir} onSort={handleSort} />
+                <th className="px-5 py-3 font-medium">PIC Freelancer</th>
                 <th className="px-5 py-3 font-medium">Interview</th>
               </tr>
             </thead>
@@ -1463,6 +1624,46 @@ export default function JobPortalCandidatesPage() {
                           </button>
                         </div>
                       </td>
+                      <td className="px-5 py-3.5 min-w-[150px]">
+                        {(() => {
+                          const pic = picById[a.id];
+                          return (
+                            <div className="flex flex-col items-start gap-1.5">
+                              {picState === 'loading' ? (
+                                <span className="text-xs text-[#AAA]">…</span>
+                              ) : pic ? (
+                                <div className="text-xs">
+                                  <div className="font-medium text-black">{pic.nama || 'Freelancer tidak dikenal'}</div>
+                                  <div className="text-[#6B6B6B]">{pic.kode || '—'}</div>
+                                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                                    {pic.source && (
+                                      <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#F4F4F4] text-[#3D3D3D]">
+                                        {PIC_SOURCE_LABEL[pic.source] || pic.source}
+                                      </span>
+                                    )}
+                                    {pic.status && pic.status !== FREELANCER_STATUS.ACTIVE && (
+                                      <span className="text-[10px] font-medium px-1.5 py-0.5 bg-[#FEF3C7] text-[#92700C]">
+                                        Tidak aktif
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[#AAA]">—</span>
+                              )}
+                              {!scoped && picState === 'ready' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openPicDialog(a)}
+                                  className="inline-flex items-center gap-1.5 text-xs font-medium text-madael-red hover:text-madael-dark"
+                                >
+                                  <UserCog size={12} /> {pic ? 'Ubah PIC' : 'Tetapkan PIC'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </td>
                       <td className="px-5 py-3.5 min-w-[160px]">
                         {a.interview_at ? (
                           <div className="text-xs text-[#3D3D3D]">
@@ -1504,7 +1705,7 @@ export default function JobPortalCandidatesPage() {
 
                     {duplicates && (
                       <tr>
-                        <td colSpan={10} className={`p-0 ${isDupOpen ? 'border-b border-[#F0F0F0]' : ''}`}>
+                        <td colSpan={11} className={`p-0 ${isDupOpen ? 'border-b border-[#F0F0F0]' : ''}`}>
                           <div
                             className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
                               isDupOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
@@ -1520,7 +1721,7 @@ export default function JobPortalCandidatesPage() {
 
                     {hasAnswers && (
                       <tr>
-                        <td colSpan={10} className="p-0 border-b border-[#F0F0F0] last:border-0">
+                        <td colSpan={11} className="p-0 border-b border-[#F0F0F0] last:border-0">
                           <div
                             className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
                               isExpanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'
@@ -1998,6 +2199,105 @@ export default function JobPortalCandidatesPage() {
           </div>
         </div>
       )}
+
+      {picApp && !scoped && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[1000] px-6" onClick={closePicDialog}>
+          <div className="bg-white w-full max-w-[440px] p-6 relative" onClick={(e) => e.stopPropagation()}>
+            <button onClick={closePicDialog} disabled={picSaving} className="absolute top-4 right-4 text-[#9A9A9A] hover:text-black disabled:opacity-40">
+              <X size={18} />
+            </button>
+            <h2 className="text-sm font-medium text-black mb-1">PIC Freelancer</h2>
+            <p className="text-xs text-[#6B6B6B] mb-4">{picApp.nama} — {picApp.job_listings?.title || 'CV Umum'}</p>
+
+            {picById[picApp.id] && (
+              <p className="text-xs text-[#3D3D3D] mb-3">
+                PIC saat ini: <span className="font-medium text-black">{picById[picApp.id].nama || 'Freelancer tidak dikenal'}</span>
+                {picById[picApp.id].kode ? ` (${picById[picApp.id].kode})` : ''}
+                {picById[picApp.id].source ? ` · ${PIC_SOURCE_LABEL[picById[picApp.id].source] || picById[picApp.id].source}` : ''}
+              </p>
+            )}
+
+            <div className="relative mb-2">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9A9A9A] pointer-events-none" />
+              <input
+                type="text"
+                value={picSearch}
+                disabled={picSaving}
+                onChange={(e) => setPicSearch(e.target.value)}
+                placeholder="Cari nama atau kode FL..."
+                className="w-full border border-[#E0E0E0] pl-9 pr-3 py-2 text-sm text-black bg-white focus:outline-none focus:border-madael-red transition-colors"
+              />
+            </div>
+
+            <div className="border border-[#E0E0E0] max-h-[260px] overflow-y-auto mb-3">
+              {picCandidates.length === 0 ? (
+                <p className="text-xs text-[#6B6B6B] px-3 py-4">
+                  {picFreelancers.length === 0 ? 'Belum ada Freelancer aktif.' : 'Tidak ada Freelancer yang cocok dengan pencarian.'}
+                </p>
+              ) : (
+                picCandidates.map((f) => {
+                  const chosen = picChoice === f.id;
+                  const isCurrent = picById[picApp.id]?.freelancerId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      disabled={picSaving}
+                      aria-pressed={chosen}
+                      onClick={() => setPicChoice(f.id)}
+                      className={`w-full flex items-center justify-between gap-3 text-left px-3 py-2 text-sm border-b border-[#F0F0F0] last:border-0 transition-colors ${
+                        chosen ? 'bg-[#FFF1F1] text-black' : 'text-[#3D3D3D] hover:bg-[#FAFAFA]'
+                      }`}
+                    >
+                      <span className="min-w-0 truncate">{f.nama}</span>
+                      <span className="shrink-0 text-xs text-[#6B6B6B]">
+                        {isCurrent ? 'PIC saat ini · ' : ''}{f.kode}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {picError && <p className="text-xs text-red-600 mb-2">{picError}</p>}
+            <button
+              onClick={() => requestSavePic(picChoice)}
+              disabled={picSaving || !picChoice || picChoice === picById[picApp.id]?.freelancerId}
+              className="w-full bg-madael-red text-white px-6 py-2.5 text-sm font-medium tracking-[0.04em] hover:bg-madael-dark transition-colors disabled:opacity-50"
+            >
+              {picSaving ? 'Menyimpan...' : 'Simpan PIC'}
+            </button>
+            {picById[picApp.id] && (
+              <button
+                type="button"
+                onClick={() => requestSavePic(null)}
+                disabled={picSaving}
+                className="w-full mt-2 text-xs font-medium text-madael-red hover:text-madael-dark disabled:opacity-50"
+              >
+                Kosongkan PIC
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Konfirmasi ganti/kosongkan PIC yang berasal dari kode referral. */}
+      <ConfirmDialog
+        open={Boolean(picConfirm && picApp)}
+        title={picConfirm?.freelancerId ? 'Ganti PIC Hasil Referral' : 'Kosongkan PIC Hasil Referral'}
+        message={
+          picConfirm && picApp
+            ? `PIC lamaran ${picApp.nama} ditetapkan otomatis lewat kode referral (${picById[picApp.id]?.nama || 'Freelancer'}). ` +
+              (picConfirm.freelancerId
+                ? `Ganti secara manual ke ${picFreelancers.find((f) => f.id === picConfirm.freelancerId)?.nama || 'Freelancer terpilih'}?`
+                : 'Kosongkan PIC-nya?')
+            : ''
+        }
+        confirmLabel={picConfirm?.freelancerId ? 'Ya, Ganti PIC' : 'Ya, Kosongkan'}
+        busy={picSaving}
+        onConfirm={() => savePic(picConfirm.freelancerId)}
+        onCancel={() => setPicConfirm(null)}
+      />
 
       {/* Konfirmasi kirim pesan saat template tidak cocok dengan status pelamar
           — sebelumnya window.confirm(). */}
