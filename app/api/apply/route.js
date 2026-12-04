@@ -7,6 +7,8 @@ import { isJobOpen } from '@/lib/jobStatus';
 import { EMAIL_RE, isMailConfigured, sendApplicationReceivedEmail } from '@/lib/applicationEmail';
 import { APPLY_RATE_LIMIT, HONEYPOT_FIELD, getClientIp, rateLimit } from '@/lib/antiSpam';
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_LABEL } from '@/lib/uploadLimits';
+import { isValidReferralCodeFormat, normalizeReferralCodeInput } from '@/lib/freelancerReferral';
+import { FREELANCER_STATUS } from '@/lib/freelancerModules';
 
 const GENERAL_FOLDER_NAME = 'Umum';
 
@@ -57,6 +59,9 @@ export async function POST(request) {
     // teks bebas posisi yang diminati kandidat, disimpan di kolom `catatan`.
     const posisiMinat = (formData.get('posisi_minat') || '').toString().trim();
     const answersRaw = (formData.get('answers') || '').toString().trim();
+    // Kode referral opsional (FRE-TOOL-11). Hanya dinormalisasi di sini; validitas
+    // dicek menjelang insert dan TIDAK pernah memengaruhi respons ke kandidat.
+    const referralCode = normalizeReferralCodeInput(formData.get('referral_code'));
     const file = formData.get('cv');
 
     // Lamaran umum = tidak ada job_id (form "Tidak menemukan posisi yang sesuai?")
@@ -168,24 +173,79 @@ export async function POST(request) {
       );
     }
 
+    // Atribusi Freelancer lewat kode referral (FRE-TOOL-11, D4). Hanya kode berformat
+    // sah yang dicari, dan hanya Freelancer `active` yang dipakai. Kode salah, tidak
+    // ditemukan, atau akun nonaktif -> lamaran tetap tersimpan tanpa PIC, dan respons
+    // sama persis dengan lamaran tanpa kode (validitas kode tidak bocor). Gagal
+    // mencari (error database) juga tidak boleh menggagalkan lamaran.
+    // Kode berformat sah disimpan (huruf besar) di referral_code_input, juga bila tidak
+    // cocok, supaya tim bisa menelusuri kenapa PIC kosong; format salah tidak disimpan.
+    let picFreelancerId = null;
+    const referralCodeInput = isValidReferralCodeFormat(referralCode) ? referralCode : null;
+    if (referralCodeInput) {
+      try {
+        const { data: freelancer, error: freelancerError } = await createAdminClient()
+          .from('freelancers')
+          .select('id')
+          .eq('referral_code', referralCodeInput)
+          .eq('status', FREELANCER_STATUS.ACTIVE)
+          .maybeSingle();
+        if (freelancerError) {
+          console.error('Gagal mencari Freelancer dari kode referral:', freelancerError);
+        } else if (freelancer) {
+          picFreelancerId = freelancer.id;
+        }
+      } catch (lookupErr) {
+        console.error('Gagal mencari Freelancer dari kode referral:', lookupErr);
+      }
+    }
+
     // Simpan record pelamar ke Supabase
     // Catatan: tidak pakai .select() di sini karena role "anon" (dipakai lewat
     // anon key yang publik) sengaja tidak diberi izin RLS untuk SELECT pada
     // tabel applications -- data pelamar (nama/email/telepon) tidak seharusnya
     // bisa dibaca langsung dari client manapun.
-    const { error } = await supabase.from('applications').insert([
-      {
-        job_id: isGeneral ? null : jobId,
-        nama,
-        email,
-        telepon: telepon || null,
-        cv_drive_id: cvDriveId,
-        cv_filename: fileName,
-        status: 'Baru',
-        catatan: isGeneral ? posisiMinat : null,
-        answers,
-      },
-    ]);
+    const applicationRow = {
+      job_id: isGeneral ? null : jobId,
+      nama,
+      email,
+      telepon: telepon || null,
+      cv_drive_id: cvDriveId,
+      cv_filename: fileName,
+      status: 'Baru',
+      catatan: isGeneral ? posisiMinat : null,
+      answers,
+    };
+    if (referralCodeInput) applicationRow.referral_code_input = referralCodeInput;
+
+    // Kolom pic_* hanya boleh ditulis server (service role); trigger database
+    // mengosongkannya bila datang dari anon/authenticated. Karena itu atribusi
+    // dimasukkan dalam SATU insert service role. Tanpa PIC (jalur lamaran umum,
+    // paling banyak) insert tetap lewat client anon seperti sebelumnya.
+    let error = null;
+    if (picFreelancerId) {
+      ({ error } = await createAdminClient()
+        .from('applications')
+        .insert([
+          {
+            ...applicationRow,
+            pic_freelancer_id: picFreelancerId,
+            pic_source: 'referral',
+            pic_assigned_at: new Date().toISOString(),
+          },
+        ]));
+      if (error) {
+        // Lamaran kandidat lebih penting daripada atribusi: coba simpan tanpa PIC.
+        console.error(
+          'Insert lamaran dengan PIC Freelancer gagal, simpan tanpa PIC:',
+          { picFreelancerId },
+          error
+        );
+      }
+    }
+    if (!picFreelancerId || error) {
+      ({ error } = await supabase.from('applications').insert([applicationRow]));
+    }
 
     if (error) {
       console.error('Supabase insert error:', error);
