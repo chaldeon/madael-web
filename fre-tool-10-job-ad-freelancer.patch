@@ -1,0 +1,455 @@
+From 240e05385313c4b1a0185450e57f4b5d06c33770 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 4 Dec 2026 04:49:30 +0000
+Subject: [PATCH] FRE-TOOL-10: Job Ad untuk Freelancer (API read-only, tab,
+ salin link referral)
+
+- GET /api/freelancer/job-ads: gate Freelancer (freelancer_job_portal), lowongan terbuka
+  dengan kolom publik saja, kode referral milik sendiri dibaca server, paginasi
+- Halaman /employee/freelancer/job-ad + JobAdCard (read-only, tanpa form lamar)
+- Tombol Salin link referral via buildReferralLink, Toast, fallback salin manual
+- Registry: tab/modul Job Ad menjadi live (label Segera dihapus)
+---
+ app/api/freelancer/job-ads/route.js    |  90 +++++++++++++
+ app/employee/freelancer/job-ad/page.js | 169 +++++++++++++++++++++++++
+ components/freelancer/JobAdCard.js     | 132 +++++++++++++++++++
+ lib/freelancerModules.js               |   4 +-
+ 4 files changed, 393 insertions(+), 2 deletions(-)
+ create mode 100644 app/api/freelancer/job-ads/route.js
+ create mode 100644 app/employee/freelancer/job-ad/page.js
+ create mode 100644 components/freelancer/JobAdCard.js
+
+diff --git a/app/api/freelancer/job-ads/route.js b/app/api/freelancer/job-ads/route.js
+new file mode 100644
+index 0000000..a20f83b
+--- /dev/null
++++ b/app/api/freelancer/job-ads/route.js
+@@ -0,0 +1,90 @@
++import { NextResponse } from 'next/server';
++import { createAdminClient } from '@/lib/supabase-admin';
++import { requireFreelancerModule } from '@/lib/freelancerAccessServer';
++import { jsonError } from '@/lib/freelancerAdminServer';
++import { ringkasGalat } from '@/lib/freelancerProfile';
++import { PUBLIC_JOB_COLUMNS } from '@/lib/jobListingOptions';
++import { isJobOpen } from '@/lib/jobStatus';
++import { todayJakarta } from '@/lib/serverTime';
++import { parsePageParams, isRangeNotSatisfiable } from '@/lib/pagination';
++import { friendlyError } from '@/lib/errorMessage';
++
++// Daftar Job Ad untuk Freelancer: lebih kecil dari ukuran halaman admin karena
++// tiap baris memuat deskripsi dan kualifikasi.
++const JOB_AD_PAGE_SIZE_DEFAULT = 25;
++
++// GET /api/freelancer/job-ads?page=&pageSize=
++// Lowongan TERBUKA (aktif dan belum lewat deadline) + kode referral milik Freelancer
++// yang login (FRE-TOOL-10). Baca-saja.
++//
++// Pengaman:
++// - Gate Freelancer: login sebagai Freelancer `active`, modul `freelancer_job_portal`
++//   di-grant, dan syarat akses (profil lengkap + Agreement terverifikasi) terpenuhi.
++//   Belum lolos -> 403 dengan pesan apa yang kurang; syarat tidak dapat diperiksa -> 503.
++//   Akun karyawan ditolak di gerbang (tidak punya baris `freelancers`).
++// - Kolom lowongan = PUBLIC_JOB_COLUMNS saja (sama dengan halaman publik /karir).
++//   Gaji yang disembunyikan tidak terkirim: yang dibaca public_salary_min/max
++//   (NULL bila show_salary = false), bukan salary_min/salary_max.
++// - Kode referral dibaca di server dari baris Freelancer yang login (id dari sesi),
++//   TIDAK lewat browser, dan hanya milik sendiri. Tidak ada GRANT baru.
++// - Status "terbuka" memakai isJobOpen (lib/jobStatus.js), aturan yang sama dengan
++//   halaman publik dan /api/apply.
++export async function GET(request) {
++  try {
++    const admin = createAdminClient();
++    const akses = await requireFreelancerModule(admin, ['freelancer_job_portal']);
++    if (akses.error) return jsonError(akses.error, akses.status);
++    const { freelancer } = akses;
++
++    const { page, pageSize, from, to } = parsePageParams(request.nextUrl.searchParams, {
++      defaultSize: JOB_AD_PAGE_SIZE_DEFAULT,
++    });
++
++    // Kode referral milik Freelancer yang login saja (filter id dari sesi).
++    const { data: flRow, error: codeError } = await admin
++      .from('freelancers')
++      .select('referral_code')
++      .eq('id', freelancer.id)
++      .maybeSingle();
++    if (codeError) {
++      console.error('Kode referral Freelancer gagal dimuat:', ringkasGalat(codeError));
++      return jsonError('Kode referral gagal dimuat. Coba lagi.', 500);
++    }
++    const referralCode = flRow?.referral_code || null;
++
++    // Deadline disaring di database (closes_at kosong, atau belum lewat hari ini WIB)
++    // supaya paginasi dan count akurat. Aturannya sama dengan isPastDeadline; isJobOpen
++    // di bawah tetap dipakai sebagai pengaman terakhir.
++    const today = todayJakarta();
++    const { data, error, count } = await admin
++      .from('job_listings')
++      .select(PUBLIC_JOB_COLUMNS, { count: 'exact' })
++      .eq('is_active', true)
++      .or(`closes_at.is.null,closes_at.gte.${today}`)
++      .order('created_at', { ascending: false })
++      .order('id', { ascending: true })
++      .range(from, to);
++
++    if (error) {
++      // Halaman melewati akhir data (mis. lowongan baru ditutup): bukan error.
++      if (isRangeNotSatisfiable(error)) {
++        return NextResponse.json(
++          { jobs: [], referral_code: referralCode, totalCount: 0, page, pageSize, outOfRange: true },
++          { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
++        );
++      }
++      console.error('Daftar Job Ad Freelancer gagal dimuat:', error);
++      return jsonError(friendlyError(error, 'Gagal memuat daftar Job Ad.', { context: 'Muat Job Ad Freelancer' }), 500);
++    }
++
++    const jobs = (data || []).filter((job) => isJobOpen(job, today));
++
++    return NextResponse.json(
++      { jobs, referral_code: referralCode, totalCount: count || 0, page, pageSize },
++      { status: 200, headers: { 'Cache-Control': 'private, no-store' } }
++    );
++  } catch (err) {
++    console.error('GET /api/freelancer/job-ads error:', ringkasGalat(err));
++    return jsonError('Terjadi kesalahan server.', 500);
++  }
++}
+diff --git a/app/employee/freelancer/job-ad/page.js b/app/employee/freelancer/job-ad/page.js
+new file mode 100644
+index 0000000..ec9a5c9
+--- /dev/null
++++ b/app/employee/freelancer/job-ad/page.js
+@@ -0,0 +1,169 @@
++'use client';
++
++import { useCallback, useEffect, useState } from 'react';
++import { useRouter } from 'next/navigation';
++import { Briefcase } from 'lucide-react';
++import { callJsonApi } from '@/lib/apiClient';
++import LoadingState from '@/components/LoadingState';
++import ErrorState from '@/components/ErrorState';
++import EmptyState from '@/components/EmptyState';
++import PaginationBar from '@/components/PaginationBar';
++import Toast from '@/components/employee-list/Toast';
++import JobAdCard from '@/components/freelancer/JobAdCard';
++import { buildReferralLink } from '@/lib/freelancerReferral';
++
++const PAGE_SIZE = 25;
++
++// Tab Job Ad Freelancer (FRE-TOOL-10): daftar lowongan terbuka, read-only, dengan
++// tombol "Salin link referral" per lowongan. Tidak ada form lamar di sini.
++//
++// Data dari GET /api/freelancer/job-ads (gate Freelancer + kolom publik saja + kode
++// referral milik sendiri, semuanya ditegakkan server). Layout shell sudah menutup
++// halaman ini dengan penjelasan bila syarat akses belum terpenuhi; respons 403 dari
++// API tetap ditampilkan sebagai pesan bila halaman terbuka lewat jalur lain.
++export default function FreelancerJobAdPage() {
++  const router = useRouter();
++  const [page, setPage] = useState(1);
++  const [reloadTick, setReloadTick] = useState(0);
++  // key = permintaan terakhir yang selesai; loading diturunkan dari key (tanpa setState
++  // sinkron di effect), pola yang sama dengan halaman Profil Saya.
++  const [loaded, setLoaded] = useState({
++    key: null,
++    jobs: [],
++    totalCount: 0,
++    referralCode: null,
++    error: null,
++    status: null,
++  });
++  const [toast, setToast] = useState(null);
++  const [manual, setManual] = useState({ jobId: null, link: '' });
++
++  const requestKey = `${reloadTick}:${page}`;
++
++  useEffect(() => {
++    let cancelled = false;
++    (async () => {
++      const res = await callJsonApi(`/api/freelancer/job-ads?page=${page}&pageSize=${PAGE_SIZE}`, 'GET');
++      if (cancelled) return;
++      // Sesi habis: layar loading tetap tampil selama pindah ke login.
++      if (res.status === 401) {
++        router.replace('/employee/login');
++        return;
++      }
++      // Halaman melewati akhir data (lowongan baru ditutup): kembali ke halaman 1.
++      if (res.ok && res.data?.outOfRange && page > 1) {
++        setPage(1);
++        return;
++      }
++      setLoaded({
++        key: requestKey,
++        jobs: res.ok ? res.data.jobs || [] : [],
++        totalCount: res.ok ? res.data.totalCount || 0 : 0,
++        referralCode: res.ok ? res.data.referral_code || null : null,
++        error: res.ok ? null : res.error,
++        status: res.ok ? null : res.status ?? null,
++      });
++    })();
++    return () => {
++      cancelled = true;
++    };
++  }, [page, requestKey, router]);
++
++  const loading = loaded.key !== requestKey;
++  const { jobs, totalCount, referralCode, error } = loaded;
++
++  const linkFor = useCallback(
++    (job) =>
++      buildReferralLink({
++        slug: job.slug,
++        code: referralCode,
++        // Situs publik dan halaman admin satu domain (usulan D6).
++        origin: typeof window !== 'undefined' ? window.location.origin : '',
++      }),
++    [referralCode]
++  );
++
++  const handleCopy = async (job) => {
++    const link = linkFor(job);
++    if (!link) {
++      setToast({ type: 'error', message: 'Kode referral kamu belum tersedia. Hubungi tim Madael.' });
++      return;
++    }
++    try {
++      await navigator.clipboard.writeText(link);
++      setManual({ jobId: null, link: '' });
++      setToast({ type: 'success', message: 'Link referral disalin.' });
++    } catch {
++      // Clipboard dapat ditolak (izin browser, koneksi non-HTTPS): tampilkan link
++      // supaya bisa disalin manual, bukan error mentah.
++      setManual({ jobId: job.id, link });
++      setToast({
++        type: 'error',
++        message: 'Link belum bisa disalin otomatis. Salin manual dari kolom yang muncul di lowongan ini.',
++      });
++    }
++  };
++
++  const handlePageChange = (next) => {
++    setManual({ jobId: null, link: '' });
++    setPage(next);
++    window.scrollTo({ top: 0, behavior: 'smooth' });
++  };
++
++  const retry = () => setReloadTick((t) => t + 1);
++
++  return (
++    <>
++      <Toast toast={toast} onDismiss={() => setToast(null)} />
++
++      <div className="max-w-[820px] mx-auto px-6 py-10">
++        <h1 className="font-serif text-[28px] font-normal text-black tracking-[-0.02em] mb-1">Job Ad</h1>
++        <p className="text-sm text-[#6B6B6B] mb-6">
++          Lowongan yang sedang dibuka. Bagikan link referral kamu supaya lamaran dari kandidat tercatat atas namamu.
++        </p>
++
++        {loading ? (
++          <LoadingState label="Memuat Job Ad..." />
++        ) : error ? (
++          <ErrorState message={error} onRetry={loaded.status === 403 ? undefined : retry} />
++        ) : (
++          <>
++            {!referralCode && (
++              <div className="border-l-4 border-madael-red bg-white p-4 mb-6">
++                <p className="text-sm text-black">
++                  Kode referral kamu belum tersedia, jadi link referral belum bisa disalin. Hubungi tim Madael.
++                </p>
++              </div>
++            )}
++
++            {jobs.length === 0 ? (
++              <div className="bg-white border border-[#E0E0E0]">
++                <EmptyState icon={Briefcase} message="Belum ada lowongan yang dibuka saat ini. Cek lagi nanti." />
++              </div>
++            ) : (
++              <div className="space-y-4">
++                {jobs.map((job) => (
++                  <JobAdCard
++                    key={job.id}
++                    job={job}
++                    referralLink={linkFor(job)}
++                    onCopy={handleCopy}
++                    manualLink={manual.jobId === job.id ? manual.link : ''}
++                  />
++                ))}
++              </div>
++            )}
++
++            <PaginationBar
++              page={page}
++              pageSize={PAGE_SIZE}
++              totalCount={totalCount}
++              onPageChange={handlePageChange}
++              satuan="lowongan"
++            />
++          </>
++        )}
++      </div>
++    </>
++  );
++}
+diff --git a/components/freelancer/JobAdCard.js b/components/freelancer/JobAdCard.js
+new file mode 100644
+index 0000000..28d3a4f
+--- /dev/null
++++ b/components/freelancer/JobAdCard.js
+@@ -0,0 +1,132 @@
++'use client';
++
++import { useState } from 'react';
++import { ChevronDown, ChevronUp, Link2, MapPin, Calendar } from 'lucide-react';
++import {
++  getWorkModeLabel,
++  getExperienceLevelLabel,
++  formatPositions,
++  formatSalaryRange,
++} from '@/lib/jobListingOptions';
++
++// Satu lowongan di tab Job Ad Freelancer (FRE-TOOL-10). Read-only: tidak ada form
++// lamar. Komponen publik (components/karir/*) sengaja tidak dipakai langsung karena
++// terikat ke form lamar, bahasa publik, dan data ISR; yang dipakai ulang adalah
++// formatter di lib/jobListingOptions.js supaya isi rincian sama dengan /karir.
++
++function formatDeadline(value) {
++  if (!value) return null;
++  const s = String(value).slice(0, 10);
++  const d = new Date(`${s}T00:00:00`);
++  if (Number.isNaN(d.getTime())) return null;
++  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
++}
++
++const sectionTitle = 'text-xs font-medium text-[#6B6B6B] mb-1.5';
++const bodyText = 'text-sm text-[#3D3D3D] leading-relaxed whitespace-pre-line break-words';
++
++// referralLink  : link lengkap, '' bila kode referral belum tersedia (tombol nonaktif)
++// onCopy(job)   : dipanggil saat tombol ditekan; mengembalikan true bila berhasil disalin
++// manualLink    : bila diisi, kolom link ditampilkan supaya bisa disalin manual
++//                 (dipakai saat penyalinan otomatis gagal)
++export default function JobAdCard({ job, referralLink, onCopy, manualLink }) {
++  const [open, setOpen] = useState(false);
++
++  const facts = [
++    getWorkModeLabel(job.work_mode, 'id'),
++    getExperienceLevelLabel(job.experience_level, 'id'),
++    formatPositions(job.num_positions, 'id'),
++    formatSalaryRange(job.public_salary_min, job.public_salary_max, 'id'),
++  ].filter(Boolean);
++  const deadline = formatDeadline(job.closes_at);
++  const meta = [job.department, job.type].filter(Boolean);
++  const rincianId = `job-ad-rincian-${job.id}`;
++
++  return (
++    <article className="bg-white border border-[#E0E0E0] p-5">
++      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
++        <div className="min-w-0">
++          <h2 className="font-serif text-[20px] font-normal text-black tracking-[-0.02em] leading-snug break-words">
++            {job.title}
++          </h2>
++          {(meta.length > 0 || job.location) && (
++            <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#6B6B6B]">
++              {meta.length > 0 && <span>{meta.join(' · ')}</span>}
++              {job.location && (
++                <span className="inline-flex items-center gap-1">
++                  <MapPin size={13} className="shrink-0" />
++                  {job.location}
++                </span>
++              )}
++            </p>
++          )}
++          {facts.length > 0 && <p className="mt-1 text-sm text-[#6B6B6B]">{facts.join(' · ')}</p>}
++          {deadline && (
++            <p className="mt-2 inline-flex items-center gap-1 text-xs text-madael-red">
++              <Calendar size={13} className="shrink-0" />
++              Deadline: {deadline}
++            </p>
++          )}
++        </div>
++
++        <button
++          type="button"
++          onClick={() => onCopy(job)}
++          disabled={!referralLink}
++          title={referralLink ? undefined : 'Kode referral kamu belum tersedia'}
++          className="shrink-0 inline-flex items-center justify-center gap-2 bg-madael-red text-white px-4 py-2.5 text-xs font-medium tracking-[0.04em] hover:bg-madael-dark transition-colors disabled:bg-[#C9C9C9] disabled:cursor-not-allowed"
++        >
++          <Link2 size={14} />
++          Salin link referral
++        </button>
++      </div>
++
++      {manualLink && (
++        <div className="mt-3">
++          <label htmlFor={`job-ad-link-${job.id}`} className="block text-xs text-[#6B6B6B] mb-1">
++            Salin link ini secara manual:
++          </label>
++          <input
++            id={`job-ad-link-${job.id}`}
++            type="text"
++            readOnly
++            value={manualLink}
++            onFocus={(e) => e.target.select()}
++            className="w-full border border-[#E0E0E0] bg-[#F4F4F4] px-3 py-2 text-xs text-black"
++          />
++        </div>
++      )}
++
++      <button
++        type="button"
++        onClick={() => setOpen((v) => !v)}
++        aria-expanded={open}
++        aria-controls={rincianId}
++        className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-madael-red hover:text-madael-dark transition-colors"
++      >
++        {open ? 'Tutup rincian' : 'Lihat rincian'}
++        {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
++      </button>
++
++      {open && (
++        <div id={rincianId} className="mt-4 space-y-5 border-t border-[#E0E0E0] pt-4">
++          {job.description ? (
++            <div>
++              <h3 className={sectionTitle}>Deskripsi Pekerjaan</h3>
++              <div className={bodyText}>{job.description}</div>
++            </div>
++          ) : null}
++          {job.requirements ? (
++            <div>
++              <h3 className={sectionTitle}>Kualifikasi</h3>
++              <div className={bodyText}>{job.requirements}</div>
++            </div>
++          ) : null}
++          {!job.description && !job.requirements && (
++            <p className="text-sm text-[#6B6B6B]">Belum ada rincian untuk lowongan ini.</p>
++          )}
++        </div>
++      )}
++    </article>
++  );
++}
+diff --git a/lib/freelancerModules.js b/lib/freelancerModules.js
+index a58defd..bd78963 100644
+--- a/lib/freelancerModules.js
++++ b/lib/freelancerModules.js
+@@ -28,7 +28,7 @@ export const FREELANCER_MODULE_REGISTRY = [
+     name: 'Job Ad',
+     desc: 'Lihat Job Ad aktif dan prioritas, lalu bagikan link referral kamu',
+     href: '/employee/freelancer/job-ad',
+-    status: 'coming_soon',
++    status: 'live',
+     icon: Briefcase,
+     gated: true,
+   },
+@@ -47,7 +47,7 @@ export const FREELANCER_MODULE_KEYS = FREELANCER_MODULE_REGISTRY.map((m) => m.ke
+ //          Pelamar Saya: FRE-TOOL-14). href tab yang belum ada rutenya adalah rencana.
+ export const FREELANCER_TABS = [
+   { key: 'profil', label: 'Profil Saya', href: '/employee/freelancer/profil', moduleKey: 'freelancer_profile', status: 'live' },
+-  { key: 'job-ad', label: 'Job Ad', href: '/employee/freelancer/job-ad', moduleKey: 'freelancer_job_portal', status: 'coming_soon' },
++  { key: 'job-ad', label: 'Job Ad', href: '/employee/freelancer/job-ad', moduleKey: 'freelancer_job_portal', status: 'live' },
+   { key: 'pelamar', label: 'Pelamar Saya', href: '/employee/freelancer/pelamar', moduleKey: 'freelancer_job_portal', status: 'coming_soon' },
+ ];
+ 
+-- 
+2.43.0
+
