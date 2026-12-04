@@ -2,17 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { AlertCircle, CheckCircle2 } from 'lucide-react';
-import { createClient } from '@/lib/supabase-browser';
 import { callJsonApi } from '@/lib/apiClient';
-import EmployeeHeader from '@/components/EmployeeHeader';
 import LoadingState from '@/components/LoadingState';
 import ErrorState from '@/components/ErrorState';
 import Toast from '@/components/employee-list/Toast';
 import PaymentForm from '@/components/freelancer/PaymentForm';
 import AgreementCard from '@/components/freelancer/AgreementCard';
 import CaraKerjaPanel from '@/components/freelancer/CaraKerjaPanel';
+import { useFreelancerShell } from '@/components/freelancer/FreelancerShellContext';
 import { freelancerStatusLabel } from '@/lib/freelancerModules';
 import { AGREEMENT_STATUS_LABEL } from '@/lib/freelancerAgreementConfig';
 import { PROFILE_PAYMENT_LABEL } from '@/lib/freelancerProfile';
@@ -103,6 +101,9 @@ function BannerSyaratAkses({ profile, agreement }) {
 // gated, jadi tetap terbuka walaupun syarat akses belum terpenuhi.
 export default function FreelancerProfilPage() {
   const router = useRouter();
+  // Header, identitas, dan tab ada di layout shell Freelancer (FRE-TOOL-08). Gate dimuat
+  // ulang setelah data yang memengaruhinya berubah supaya tab Job Ad ikut terbuka/tertutup.
+  const { segarkanGate } = useFreelancerShell();
 
   const [reloadTick, setReloadTick] = useState(0);
   // Loading diturunkan dari key (bukan setState sinkron di effect), pola yang sama
@@ -151,23 +152,20 @@ export default function FreelancerProfilPage() {
   const { profile, profileError, profileStatus, agreement, agreementError } = loaded;
   const retry = () => setReloadTick((t) => t + 1);
 
-  const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push('/employee/login');
-    router.refresh();
-  };
-
   // Muat ulang Agreement diam-diam (tanpa layar loading), dipakai setelah unggah
   // gagal karena status baru saja berubah (409) supaya tampilan sesuai keadaan terbaru.
   const segarkanAgreement = async () => {
     const res = await callJsonApi('/api/freelancer/me/agreement', 'GET');
-    if (res.ok) setLoaded((prev) => ({ ...prev, agreement: res.data.agreement, agreementError: null }));
+    if (res.ok) {
+      setLoaded((prev) => ({ ...prev, agreement: res.data.agreement, agreementError: null }));
+      segarkanGate();
+    }
   };
 
   const handleProfileSaved = (nextProfile, tidakBerubah) => {
     setLoaded((prev) => ({ ...prev, profile: nextProfile, profileError: null }));
     setFormVersion((v) => v + 1);
+    segarkanGate();
     setToast({ type: 'success', message: tidakBerubah ? 'Tidak ada perubahan data pembayaran.' : 'Data pembayaran tersimpan.' });
   };
 
@@ -177,26 +175,8 @@ export default function FreelancerProfilPage() {
   const diblokir = !loading && profileStatus === 403;
 
   return (
-    <section className="min-h-screen bg-[#F4F4F4]">
+    <>
       <Toast toast={toast} onDismiss={() => setToast(null)} />
-      <EmployeeHeader
-        onLogout={handleLogout}
-        left={
-          account ? (
-            <div>
-              <p className="text-sm font-semibold text-black">{account.nama_lengkap}</p>
-              <p className="text-xs text-[#6B6B6B]">Freelancer · {account.freelancer_code}</p>
-            </div>
-          ) : (
-            <p className="text-sm font-semibold text-black">Freelancer</p>
-          )
-        }
-        subnav={
-          <Link href="/employee/freelancer" className="text-sm text-[#6B6B6B] hover:text-black">
-            ← Dashboard Freelancer
-          </Link>
-        }
-      />
 
       <div className="max-w-[820px] mx-auto px-6 py-10">
         <h1 className="font-serif text-[28px] font-normal text-black tracking-[-0.02em] mb-1">Profil Saya</h1>
@@ -262,6 +242,6 @@ export default function FreelancerProfilPage() {
           </>
         )}
       </div>
-    </section>
+    </>
   );
 }
