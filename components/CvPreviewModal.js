@@ -8,12 +8,19 @@ import { friendlyCaught } from '@/lib/errorMessage';
 // tanpa akses Drive pribadi. PDF diambil lewat /api/applications/[id]/cv,
 // dijadikan blob URL supaya error (belum login / tidak ada akses / file hilang)
 // bisa ditampilkan sebagai pesan, bukan halaman JSON mentah di dalam iframe.
-export default function CvPreviewModal({ applicationId, title, subtitle, onClose }) {
+//
+// `cvUrl` (opsional): alamat route CV selain bawaan, mis. route Freelancer
+// /api/freelancer/applicants/[id]/cv. Tanpa `cvUrl`, perilaku sama seperti semula
+// (/api/applications/${applicationId}/cv). Tautan unduh selalu `${alamat}?download=1`.
+export default function CvPreviewModal({ applicationId, cvUrl: cvUrlProp, title, subtitle, onClose }) {
   const [blobUrl, setBlobUrl] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const cvUrl = `/api/applications/${applicationId}/cv`;
+  const cvUrl = cvUrlProp || `/api/applications/${applicationId}/cv`;
+  // Alamat khusus (Freelancer): bila CV gagal dimuat, tautan unduh disembunyikan supaya
+  // tidak membuka JSON galat mentah di tab. Alamat bawaan tidak berubah perilakunya.
+  const tampilkanUnduh = !(cvUrlProp && error);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,13 +69,15 @@ export default function CvPreviewModal({ applicationId, title, subtitle, onClose
             {subtitle && <p className="text-xs text-[#6B6B6B] truncate">{subtitle}</p>}
           </div>
           <div className="flex items-center gap-4 shrink-0">
-            <a
-              href={`${cvUrl}?download=1`}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-madael-red hover:text-madael-dark"
-            >
-              <Download size={14} />
-              Unduh
-            </a>
+            {tampilkanUnduh && (
+              <a
+                href={`${cvUrl}?download=1`}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-madael-red hover:text-madael-dark"
+              >
+                <Download size={14} />
+                Unduh
+              </a>
+            )}
             <button onClick={onClose} aria-label="Tutup" className="text-[#9A9A9A] hover:text-black">
               <X size={18} />
             </button>
