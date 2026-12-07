@@ -1,9 +1,11 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Search, X, Users } from 'lucide-react';
+import { Search, X, Users, Download } from 'lucide-react';
 import { callJsonApi } from '@/lib/apiClient';
+import { friendlyCaught } from '@/lib/errorMessage';
 import {
   FREELANCER_APPLICANT_PAGE_SIZE_DEFAULT,
   FREELANCER_APPLICANT_DEFAULT_SORT,
@@ -14,7 +16,8 @@ import SortableHeader from '@/components/SortableHeader';
 import PaginationBar from '@/components/PaginationBar';
 import LoadingState from '@/components/LoadingState';
 import ErrorState from '@/components/ErrorState';
-import EmptyState from '@/components/EmptyState';
+import CvPreviewModal from '@/components/CvPreviewModal';
+import Toast from '@/components/employee-list/Toast';
 import ApplicantStatusBadge from '@/components/freelancer/ApplicantStatusBadge';
 
 const PAGE_SIZE = FREELANCER_APPLICANT_PAGE_SIZE_DEFAULT;
@@ -36,14 +39,28 @@ function formatTanggalWib(iso) {
   });
 }
 
-// Pelamar Saya (FRE-TOOL-14a): tabel lamaran yang PIC-nya Freelancer yang login.
+// Pelamar Saya (FRE-TOOL-14a/14b): tabel lamaran yang PIC-nya Freelancer yang login.
 // Read-only; data HANYA dari GET /api/freelancer/applicants (FRE-TOOL-13). Pencarian,
 // filter, sortir, dan halaman semuanya menjadi parameter API; tidak ada pembacaan tabel
 // `applications` dari browser dan tidak ada penyaringan di klien. Kepemilikan, gate, dan
 // bentuk respons ditegakkan server.
 //
-// Kolom Aksi CV masih kerangka nonaktif (pratinjau/unduh CV: 14b). Tab "Pelamar Saya"
-// belum diaktifkan (FREELANCER_TABS tetap coming_soon); halaman ini dibuka lewat URL.
+// Aksi CV (14b): "Lihat CV" membuka CvPreviewModal dengan cvUrl route Freelancer
+// (/api/freelancer/applicants/[id]/cv; 404 bila bukan milik Freelancer yang login);
+// "Unduh" mengambil file lewat fetch supaya galat (CV hilang di Drive, 404/415) tampil
+// sebagai pesan ramah, bukan JSON mentah di tab baru. Kedua aksi nonaktif bila has_cv
+// false. Tab "Pelamar Saya" sudah live di FREELANCER_TABS.
+
+// Nama file unduhan: dari Content-Disposition route CV bila ada, selain itu dari nama
+// pelamar. Dibersihkan supaya aman sebagai nama file.
+function namaFileCv(res, nama) {
+  const header = res.headers.get('Content-Disposition') || '';
+  const cocok = header.match(/filename="([^"]+)"/);
+  const mentah = cocok?.[1] || `CV_${nama || 'pelamar'}.pdf`;
+  const bersih = mentah.replace(/[^a-zA-Z0-9._-]+/g, '_');
+  return bersih.toLowerCase().endsWith('.pdf') ? bersih : `${bersih}.pdf`;
+}
+
 export default function FreelancerPelamarPage() {
   const router = useRouter();
 
@@ -56,6 +73,11 @@ export default function FreelancerPelamarPage() {
   const [sortDir, setSortDir] = useState(FREELANCER_APPLICANT_DEFAULT_DIR[FREELANCER_APPLICANT_DEFAULT_SORT]);
   const [page, setPage] = useState(1);
   const [reloadTick, setReloadTick] = useState(0);
+
+  // Pratinjau CV (modal), unduhan yang sedang berjalan, dan toast hasil unduhan.
+  const [cvApp, setCvApp] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
+  const [toast, setToast] = useState(null);
 
   // Opsi filter posisi dari respons terakhir yang berhasil; dipertahankan saat memuat
   // ulang supaya dropdown tidak berkedip.
@@ -155,6 +177,36 @@ export default function FreelancerPelamarPage() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleDownloadCv = async (a) => {
+    if (downloadingId) return;
+    setDownloadingId(a.id);
+    try {
+      const res = await fetch(`/api/freelancer/applicants/${a.id}/cv?download=1`);
+      if (res.status === 401) {
+        router.replace('/employee/login');
+        return;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        setToast({ type: 'error', message: body?.error || 'Gagal mengunduh CV.' });
+        return;
+      }
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = namaFileCv(res, a.nama);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    } catch (err) {
+      setToast({ type: 'error', message: friendlyCaught(err, 'Gagal mengunduh CV.') });
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
   const sortProps = { sortField, sortDir, onSort: handleSort };
 
   return (
@@ -235,14 +287,34 @@ export default function FreelancerPelamarPage() {
           // 403 (gate) = pesan dari server apa adanya; mencoba lagi tidak mengubah hasilnya.
           <ErrorState message={error} onRetry={result.status === 403 ? undefined : () => setReloadTick((t) => t + 1)} />
         ) : rows.length === 0 ? (
-          <EmptyState
-            icon={Users}
-            message={
-              filterAktif
-                ? 'Tidak ada pelamar yang cocok dengan pencarian atau filter.'
-                : 'Belum ada pelamar yang tercatat atas namamu.'
-            }
-          />
+          filterAktif ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-10 px-6 text-center">
+              <Users size={20} className="text-[#C9C9C9]" />
+              <p className="text-xs text-[#9A9A9A]">Tidak ada pelamar yang cocok dengan pencarian atau filter.</p>
+              <button
+                type="button"
+                onClick={handleReset}
+                className="border border-[#E0E0E0] bg-white px-3 py-2 text-xs text-[#6B6B6B] hover:border-madael-red hover:text-madael-red transition-colors"
+              >
+                Reset filter
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 px-6 text-center">
+              <Users size={20} className="text-[#C9C9C9]" />
+              <p className="text-sm font-medium text-black">Belum ada pelamar yang tercatat atas namamu</p>
+              <p className="text-xs text-[#6B6B6B] max-w-[420px]">
+                Bagikan link referral dari tab Job Ad kepada kandidat. Setelah kandidat melamar lewat link itu,
+                lamarannya akan muncul di sini.
+              </p>
+              <Link
+                href="/employee/freelancer/job-ad"
+                className="bg-madael-red text-white px-5 py-2 text-xs font-medium tracking-[0.04em] hover:bg-madael-dark transition-colors"
+              >
+                Buka Job Ad
+              </Link>
+            </div>
+          )
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -269,16 +341,29 @@ export default function FreelancerPelamarPage() {
                     {a.telepon && <div className="whitespace-nowrap">{a.telepon}</div>}
                   </td>
                   <td className="px-5 py-3.5">
-                    {/* Kerangka: pratinjau/unduh CV diisi di FRE-TOOL-14b. */}
-                    <button
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      title="Segera hadir"
-                      className="text-xs px-3 py-1.5 border border-[#E0E0E0] text-[#B0B0B0] cursor-not-allowed whitespace-nowrap"
-                    >
-                      Lihat CV
-                    </button>
+                    {a.has_cv ? (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setCvApp(a)}
+                          className="text-xs px-3 py-1.5 border border-[#E0E0E0] text-[#3D3D3D] hover:border-madael-red hover:text-madael-red transition-colors whitespace-nowrap"
+                        >
+                          Lihat CV
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadCv(a)}
+                          disabled={downloadingId === a.id}
+                          aria-label={`Unduh CV ${a.nama}`}
+                          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 border border-[#E0E0E0] text-[#3D3D3D] hover:border-madael-red hover:text-madael-red transition-colors whitespace-nowrap disabled:opacity-50 disabled:cursor-wait"
+                        >
+                          <Download size={12} />
+                          {downloadingId === a.id ? 'Mengunduh...' : 'Unduh'}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-[#9A9A9A] whitespace-nowrap">Tidak ada CV</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -296,6 +381,17 @@ export default function FreelancerPelamarPage() {
           satuan="pelamar"
         />
       )}
+
+      {cvApp && (
+        <CvPreviewModal
+          cvUrl={`/api/freelancer/applicants/${cvApp.id}/cv`}
+          title={cvApp.nama}
+          subtitle={cvApp.posisi}
+          onClose={() => setCvApp(null)}
+        />
+      )}
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>
   );
 }

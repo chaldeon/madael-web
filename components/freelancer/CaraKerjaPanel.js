@@ -4,7 +4,7 @@
 // ditangani Tim Internal (diputuskan 18 November 2026).
 //
 // Hanya menjelaskan LANGKAH, bukan menjanjikan fitur. Catatan di bawah daftar
-// sengaja netral supaya tidak menjadi usang saat menu dibuka satu per satu.
+// menyebut menu yang belum tersedia; hapus/sesuaikan saat menu Candidate Profile hadir.
 // Tambah/ubah langkah hanya bila SOP berubah; jangan menulis langkah untuk fitur
 // yang belum ada di SOP.
 const LANGKAH = [
@@ -48,7 +48,7 @@ export default function CaraKerjaPanel({ className = '' }) {
         ))}
       </ol>
       <p className="text-xs text-[#9A9A9A] mt-4">
-        Langkah yang menunya belum aktif di dashboard belum bisa dipakai saat ini.
+        Menu untuk menyusun Candidate Profile belum tersedia di dashboard, jadi langkah itu belum bisa dipakai saat ini.
       </p>
     </div>
   );
