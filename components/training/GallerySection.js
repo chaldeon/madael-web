@@ -3,8 +3,17 @@
 import Image from 'next/image';
 import { useLanguage } from '@/context/LanguageContext';
 import { gallery } from '@/lib/training-data';
+import GalleryVideo from './GalleryVideo';
 
 const pick = (value, lang) => (value && typeof value === 'object' ? value[lang] : value);
+
+// Ukuran kotak di grid desktop (3 kolom). HP: semua 1 kolom.
+// Kelas ditulis utuh (bukan dirangkai) supaya terbaca oleh Tailwind.
+const SPAN = {
+  big: 'md:col-span-2 md:row-span-2',
+  wide: 'md:col-span-2',
+  normal: '',
+};
 
 export default function GallerySection() {
   const { lang } = useLanguage();
@@ -19,28 +28,45 @@ export default function GallerySection() {
           </h2>
           <p className="text-[15px] leading-[1.7] text-[#6B6B6B]">
             {id
-              ? 'Sebagian momen dari training, workshop, dan webinar yang telah kami selenggarakan.'
-              : 'A few moments from the training, workshops and webinars we have delivered.'}
+              ? 'Sebagian momen dari training, workshop, dan webinar yang telah kami selenggarakan — termasuk cuplikan video sesi online.'
+              : 'A few moments from the training, workshops and webinars we have delivered — including clips from our online sessions.'}
           </p>
         </div>
 
-        {/* Bento: HP 1 kolom (240px/baris); md+ 3 kolom (270px/baris), foto featured 2×2 */}
+        {/* Bento: HP 1 kolom (240px/baris); md+ 3 kolom (270px/baris), gap 20px.
+            size big = 2×2, wide = 2×1, normal = 1×1. Urutan item di
+            lib/training-data.js sudah diatur supaya 5 baris penuh tanpa kotak kosong.
+            Belum ada lightbox: foto & video tampil di tempat (video diputar di kotaknya). */}
         <div className="grid grid-cols-1 auto-rows-[240px] md:grid-cols-3 md:auto-rows-[270px] gap-5">
           {gallery.map((item) => {
+            const span = SPAN[item.size] ?? '';
+            const kind = pick(item.kind, lang);
             const detail = pick(item.detail, lang);
+
+            if (item.type === 'video') {
+              return (
+                <GalleryVideo
+                  key={item.src}
+                  src={item.src}
+                  poster={item.poster}
+                  duration={item.duration}
+                  caption={{ kind, detail }}
+                  className={span}
+                />
+              );
+            }
+
             return (
               <figure
                 key={item.src}
-                className={`relative m-0 overflow-hidden bg-[#F4F4F4] ${
-                  item.featured ? 'md:col-span-2 md:row-span-2' : ''
-                }`}
+                className={`relative m-0 overflow-hidden bg-[#F4F4F4] ${span}`}
               >
                 <Image
                   src={item.src}
                   alt={pick(item.alt, lang)}
                   fill
                   sizes={
-                    item.featured
+                    item.size === 'big'
                       ? '(min-width: 768px) 740px, 100vw'
                       : '(min-width: 768px) 360px, 100vw'
                   }
@@ -53,7 +79,7 @@ export default function GallerySection() {
                     background: 'linear-gradient(to top, rgba(0,0,0,0.78), rgba(0,0,0,0))',
                   }}
                 >
-                  <strong className="font-semibold">{pick(item.kind, lang)}</strong>
+                  <strong className="font-semibold">{kind}</strong>
                   {detail ? ` · ${detail}` : ''}
                 </figcaption>
               </figure>
