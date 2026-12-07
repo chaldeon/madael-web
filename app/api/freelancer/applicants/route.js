@@ -25,7 +25,7 @@ const JOB_OPTIONS_SCAN_LIMIT = 1000;
 
 // GET /api/freelancer/applicants?page=&pageSize=&q=&status=&job=&sort=&dir=
 // "Pelamar Saya" (FRE-TOOL-13): lamaran yang PIC-nya Freelancer yang login saja.
-// Baca-saja; status tampil apa adanya (5 status pipeline).
+// Baca-saja; status pipeline (5 nilai) + label status SOP (read-only, hanya label).
 //
 // Pengaman:
 // - Gate Freelancer: login sebagai Freelancer `active`, modul `freelancer_job_portal`
