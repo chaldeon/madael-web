@@ -60,6 +60,7 @@ const AKSI_LABEL = {
   ubah_status_sop_pelamar: 'Ubah Status SOP Pelamar',
   jadwal_interview_pelamar: 'Jadwalkan Interview Pelamar',
   ubah_pic_pelamar: 'Ubah PIC Freelancer Pelamar',
+  unggah_cp_pelamar: 'Unggah Candidate Profile Pelamar',
   buat_lowongan: 'Buat Lowongan',
   ubah_lowongan: 'Ubah Lowongan',
   ubah_status_lowongan: 'Aktifkan/Nonaktifkan Lowongan',
