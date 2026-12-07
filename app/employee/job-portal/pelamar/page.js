@@ -15,6 +15,7 @@ import {
 } from '@/lib/applicationStatus';
 import CvPreviewModal from '@/components/CvPreviewModal';
 import BulkApplicantActions from '@/components/job-portal/BulkApplicantActions';
+import StatusSopControl from '@/components/job-portal/StatusSopControl';
 import PedomanRekrutmenNote from '@/components/job-portal/PedomanRekrutmenNote';
 import { findDuplicateApplications } from '@/lib/candidateDuplicates';
 import { PIC_FILTER_NONE, PIC_SOURCE, PIC_SOURCE_LABEL } from '@/lib/applicationPic';
@@ -465,7 +466,7 @@ export default function JobPortalCandidatesPage() {
       let query = supabase
         .from('applications')
         .select(
-          'id, created_at, nama, email, telepon, status, cv_drive_id, cv_filename, job_id, catatan, answers, interview_at, interview_interviewer_id, interview_mode, interview_location, interview_address, interview_meeting_url, job_listings ( title, slug ), interviewer:interview_interviewer_id ( nama ), application_notes ( id, isi, author_nama, created_at )'
+          'id, created_at, nama, email, telepon, status, status_sop, status_sop_updated_at, cv_drive_id, cv_filename, job_id, catatan, answers, interview_at, interview_interviewer_id, interview_mode, interview_location, interview_address, interview_meeting_url, job_listings ( title, slug ), interviewer:interview_interviewer_id ( nama ), application_notes ( id, isi, author_nama, created_at )'
         )
         .order('created_at', { ascending: false });
       if (assignedIds) query = query.in('job_id', assignedIds);
@@ -1622,6 +1623,15 @@ export default function JobPortalCandidatesPage() {
                           >
                             <Clock size={12} /> Riwayat
                           </button>
+                          <div className="w-full border-t border-[#F0F0F0] pt-2">
+                            <StatusSopControl
+                              app={a}
+                              onNotify={setToast}
+                              onChanged={(patch) =>
+                                setApplications((prev) => prev.map((x) => (x.id === a.id ? { ...x, ...patch } : x)))
+                              }
+                            />
+                          </div>
                         </div>
                       </td>
                       <td className="px-5 py-3.5 min-w-[150px]">

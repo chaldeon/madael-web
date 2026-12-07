@@ -334,7 +334,7 @@ export default function FreelancerPelamarPage() {
                   <td className="px-5 py-3.5 text-[#3D3D3D]">{a.posisi}</td>
                   <td className="px-5 py-3.5 text-[#6B6B6B] whitespace-nowrap">{formatTanggalWib(a.created_at)}</td>
                   <td className="px-5 py-3.5">
-                    <ApplicantStatusBadge status={a.status} />
+                    <ApplicantStatusBadge status={a.status} sopLabel={a.status_sop_label} />
                   </td>
                   <td className="px-5 py-3.5 text-[#6B6B6B]">
                     <div className="break-all">{a.email || '—'}</div>

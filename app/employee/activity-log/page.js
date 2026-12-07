@@ -57,6 +57,7 @@ const AKSI_LABEL = {
   ubah_status_tiket_feedback: 'Ubah Status Tiket Feedback',
   kirim_pesan_kandidat: 'Kirim Pesan ke Kandidat',
   ubah_status_pelamar: 'Ubah Status Pelamar',
+  ubah_status_sop_pelamar: 'Ubah Status SOP Pelamar',
   jadwal_interview_pelamar: 'Jadwalkan Interview Pelamar',
   ubah_pic_pelamar: 'Ubah PIC Freelancer Pelamar',
   buat_lowongan: 'Buat Lowongan',
