@@ -19,6 +19,7 @@ import ErrorState from '@/components/ErrorState';
 import CvPreviewModal from '@/components/CvPreviewModal';
 import Toast from '@/components/employee-list/Toast';
 import ApplicantStatusBadge from '@/components/freelancer/ApplicantStatusBadge';
+import CandidateProfileCell from '@/components/freelancer/CandidateProfileCell';
 
 const PAGE_SIZE = FREELANCER_APPLICANT_PAGE_SIZE_DEFAULT;
 
@@ -50,6 +51,10 @@ function formatTanggalWib(iso) {
 // "Unduh" mengambil file lewat fetch supaya galat (CV hilang di Drive, 404/415) tampil
 // sebagai pesan ramah, bukan JSON mentah di tab baru. Kedua aksi nonaktif bila has_cv
 // false. Tab "Pelamar Saya" sudah live di FREELANCER_TABS.
+//
+// Candidate Profile (16b): kolom CP memakai CandidateProfileCell (unggah / ganti / lihat /
+// unduh lewat route CP Freelancer). Status CP (`cp: { ada, uploaded_at }`) datang dari
+// daftar yang sama; setelah unggah sukses hanya baris itu yang diperbarui di klien.
 
 // Nama file unduhan: dari Content-Disposition route CV bila ada, selain itu dari nama
 // pelamar. Dibersihkan supaya aman sebagai nama file.
@@ -207,6 +212,10 @@ export default function FreelancerPelamarPage() {
     }
   };
 
+  const handleCpChanged = (appId, cp) => {
+    setResult((prev) => ({ ...prev, rows: prev.rows.map((r) => (r.id === appId ? { ...r, cp } : r)) }));
+  };
+
   const sortProps = { sortField, sortDir, onSort: handleSort };
 
   return (
@@ -325,6 +334,7 @@ export default function FreelancerPelamarPage() {
                 <SortableHeader colKey="status" label="Status" {...sortProps} />
                 <th className="px-5 py-3 font-medium whitespace-nowrap">Kontak</th>
                 <th className="px-5 py-3 font-medium whitespace-nowrap">CV</th>
+                <th className="px-5 py-3 font-medium whitespace-nowrap">Candidate Profile</th>
               </tr>
             </thead>
             <tbody>
@@ -364,6 +374,15 @@ export default function FreelancerPelamarPage() {
                     ) : (
                       <span className="text-xs text-[#9A9A9A] whitespace-nowrap">Tidak ada CV</span>
                     )}
+                  </td>
+                  <td className="px-5 py-3.5 min-w-[200px]">
+                    <CandidateProfileCell
+                      app={a}
+                      onChanged={(cp) => handleCpChanged(a.id, cp)}
+                      onNotify={setToast}
+                      onRefresh={() => setReloadTick((t) => t + 1)}
+                      onUnauthorized={() => router.replace('/employee/login')}
+                    />
                   </td>
                 </tr>
               ))}

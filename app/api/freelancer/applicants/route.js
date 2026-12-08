@@ -6,6 +6,7 @@ import { ringkasGalat } from '@/lib/freelancerProfile';
 import { parsePageParams, isRangeNotSatisfiable } from '@/lib/pagination';
 import { sanitizeSearchTerm } from '@/lib/searchTerm';
 import { friendlyError } from '@/lib/errorMessage';
+import { ambilRingkasanCpBanyak } from '@/lib/candidateProfileServer';
 import {
   FREELANCER_APPLICANT_COLUMNS,
   FREELANCER_APPLICANT_JOB_COLUMNS,
@@ -121,9 +122,25 @@ export async function GET(request) {
       );
     }
 
+    // Status CP (FRE-TOOL-16b): SATU query untuk seluruh halaman, hanya untuk id lamaran
+    // yang sudah lolos filter pic_freelancer_id di atas. Pelengkap: bila gagal, daftar
+    // tetap terkirim dan tiap baris membawa `cp: null` (bukan "belum ada" yang menyesatkan).
+    const rows = data || [];
+    let ringkasanCp = null;
+    try {
+      ringkasanCp = await ambilRingkasanCpBanyak(
+        admin,
+        rows.map((r) => r.id)
+      );
+    } catch (cpError) {
+      console.error('Status CP Pelamar Saya gagal dimuat:', ringkasGalat(cpError));
+    }
+    // Map ada -> ringkasan CP per lamaran (null = belum ada); Map gagal -> false.
+    const cpUntuk = (id) => (ringkasanCp ? ringkasanCp.get(id) || null : false);
+
     return NextResponse.json(
       {
-        applicants: (data || []).map(petakanPelamarFreelancer),
+        applicants: rows.map((r) => petakanPelamarFreelancer(r, cpUntuk(r.id))),
         totalCount: count || 0,
         page,
         pageSize,

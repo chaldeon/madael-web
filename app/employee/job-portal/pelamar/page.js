@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef, Fragment } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, ListChecks, MessageSquare, Plus, Search, Send, UserCog, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, FileText, ListChecks, MessageSquare, Plus, Search, Send, UserCog, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase-browser';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { JOB_PORTAL_KEYS, isJobPortalScoped } from '@/lib/jobPortalAccess';
@@ -17,6 +17,7 @@ import CvPreviewModal from '@/components/CvPreviewModal';
 import BulkApplicantActions from '@/components/job-portal/BulkApplicantActions';
 import StatusSopControl from '@/components/job-portal/StatusSopControl';
 import MilestoneSection from '@/components/job-portal/MilestoneSection';
+import CandidateProfileSection from '@/components/job-portal/CandidateProfileSection';
 import PedomanRekrutmenNote from '@/components/job-portal/PedomanRekrutmenNote';
 import { findDuplicateApplications } from '@/lib/candidateDuplicates';
 import { PIC_FILTER_NONE, PIC_SOURCE, PIC_SOURCE_LABEL } from '@/lib/applicationPic';
@@ -405,6 +406,7 @@ export default function JobPortalCandidatesPage() {
   const [noteError, setNoteError] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const [milestoneOpenId, setMilestoneOpenId] = useState(null); // lamaran yang bagian Verifikasi Milestone-nya dibuka (FRE-TOOL-17b)
+  const [cpOpenId, setCpOpenId] = useState(null); // lamaran yang bagian Candidate Profile-nya dibuka (FRE-TOOL-16b)
   const [dupExpandedId, setDupExpandedId] = useState(null); // lamaran yang detail pelamar gandanya dibuka
   const [sortField, setSortField] = useState('tanggal');
   const [sortDir, setSortDir] = useState('desc');
@@ -1680,6 +1682,14 @@ export default function JobPortalCandidatesPage() {
                               >
                                 <ListChecks size={12} /> {milestoneOpenId === a.id ? 'Tutup Milestone' : 'Milestone'}
                               </button>
+                              <button
+                                type="button"
+                                onClick={() => setCpOpenId(cpOpenId === a.id ? null : a.id)}
+                                aria-expanded={cpOpenId === a.id}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-madael-red hover:text-madael-dark"
+                              >
+                                <FileText size={12} /> {cpOpenId === a.id ? 'Tutup CP' : 'Candidate Profile'}
+                              </button>
                             </div>
                           );
                         })()}
@@ -1766,6 +1776,18 @@ export default function JobPortalCandidatesPage() {
                       <tr>
                         <td colSpan={11} className="p-0 border-b border-[#F0F0F0] bg-[#FAFAFA]">
                           <MilestoneSection app={a} canVerify={!scoped} onNotify={setToast} />
+                        </td>
+                      </tr>
+                    )}
+
+                    {cpOpenId === a.id && (
+                      <tr>
+                        <td colSpan={11} className="p-0 border-b border-[#F0F0F0] bg-[#FAFAFA]">
+                          <CandidateProfileSection
+                            app={a}
+                            hasPic={picState === 'ready' ? Boolean(picById[a.id]) : null}
+                            onNotify={setToast}
+                          />
                         </td>
                       </tr>
                     )}
