@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, useRef, Fragment } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, MessageSquare, Plus, Search, Send, UserCog, X } from 'lucide-react';
+import { ArrowUp, ArrowDown, ArrowUpDown, CalendarClock, ChevronDown, Clock, ListChecks, MessageSquare, Plus, Search, Send, UserCog, X } from 'lucide-react';
 import { createClient } from '@/lib/supabase-browser';
 import { useModuleAccess } from '@/lib/useModuleAccess';
 import { JOB_PORTAL_KEYS, isJobPortalScoped } from '@/lib/jobPortalAccess';
@@ -16,6 +16,7 @@ import {
 import CvPreviewModal from '@/components/CvPreviewModal';
 import BulkApplicantActions from '@/components/job-portal/BulkApplicantActions';
 import StatusSopControl from '@/components/job-portal/StatusSopControl';
+import MilestoneSection from '@/components/job-portal/MilestoneSection';
 import PedomanRekrutmenNote from '@/components/job-portal/PedomanRekrutmenNote';
 import { findDuplicateApplications } from '@/lib/candidateDuplicates';
 import { PIC_FILTER_NONE, PIC_SOURCE, PIC_SOURCE_LABEL } from '@/lib/applicationPic';
@@ -403,6 +404,7 @@ export default function JobPortalCandidatesPage() {
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
+  const [milestoneOpenId, setMilestoneOpenId] = useState(null); // lamaran yang bagian Verifikasi Milestone-nya dibuka (FRE-TOOL-17b)
   const [dupExpandedId, setDupExpandedId] = useState(null); // lamaran yang detail pelamar gandanya dibuka
   const [sortField, setSortField] = useState('tanggal');
   const [sortDir, setSortDir] = useState('desc');
@@ -1670,6 +1672,14 @@ export default function JobPortalCandidatesPage() {
                                   <UserCog size={12} /> {pic ? 'Ubah PIC' : 'Tetapkan PIC'}
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setMilestoneOpenId(milestoneOpenId === a.id ? null : a.id)}
+                                aria-expanded={milestoneOpenId === a.id}
+                                className="inline-flex items-center gap-1.5 text-xs font-medium text-madael-red hover:text-madael-dark"
+                              >
+                                <ListChecks size={12} /> {milestoneOpenId === a.id ? 'Tutup Milestone' : 'Milestone'}
+                              </button>
                             </div>
                           );
                         })()}
@@ -1748,6 +1758,14 @@ export default function JobPortalCandidatesPage() {
                               </div>
                             </div>
                           </div>
+                        </td>
+                      </tr>
+                    )}
+
+                    {milestoneOpenId === a.id && (
+                      <tr>
+                        <td colSpan={11} className="p-0 border-b border-[#F0F0F0] bg-[#FAFAFA]">
+                          <MilestoneSection app={a} canVerify={!scoped} onNotify={setToast} />
                         </td>
                       </tr>
                     )}
