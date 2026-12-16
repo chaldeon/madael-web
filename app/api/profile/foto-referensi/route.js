@@ -6,9 +6,39 @@ import { notifyByModule } from '@/lib/notify';
 import { friendlyError } from '@/lib/errorMessage';
 import { UPLOAD_MAX_BYTES, UPLOAD_MAX_LABEL } from '@/lib/uploadLimits';
 import { periksaFileUpload } from '@/lib/uploadServer';
+import { buatSignedUrl, redirectPrivat } from '@/lib/signedUrlServer';
 
 const BUCKET = 'employee-photos';
 const MIME_FOTO_REFERENSI = { 'image/jpeg': 'jpg' };
+
+// GET /api/profile/foto-referensi
+// Foto referensi milik karyawan yang sedang login. Baris dipilih dari sesi.
+export async function GET() {
+  try {
+    const admin = createAdminClient();
+    const access = await requireModuleAccess(admin, ['profile']);
+    if (access.error) {
+      return NextResponse.json({ error: access.error }, { status: access.status });
+    }
+
+    const { data, error } = await admin
+      .from('employees')
+      .select('foto_referensi_url')
+      .eq('id', access.emp.id)
+      .maybeSingle();
+    if (error) throw error;
+
+    const url = data?.foto_referensi_url ? await buatSignedUrl(admin, BUCKET, data.foto_referensi_url) : null;
+    if (!url) {
+      return NextResponse.json({ error: 'Foto referensi tidak ditemukan.' }, { status: 404 });
+    }
+
+    return redirectPrivat(url);
+  } catch (err) {
+    console.error('Baca foto referensi error:', err);
+    return NextResponse.json({ error: 'Terjadi kesalahan server.' }, { status: 500 });
+  }
+}
 
 // POST /api/profile/foto-referensi   multipart/form-data: foto (file JPEG), descriptor (JSON, 128 angka)
 // Karyawan mendaftarkan atau mengganti foto referensi wajahnya sendiri — dasar

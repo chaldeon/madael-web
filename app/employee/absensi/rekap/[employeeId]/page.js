@@ -13,7 +13,7 @@ import ErrorState from '@/components/ErrorState';
 import EmptyState from '@/components/EmptyState';
 import AttendanceStatusBadge from '@/components/AttendanceStatusBadge';
 import { durasiIstirahatMenit, formatDurasi } from '@/lib/attendanceBreak';
-import { isDriveRef, driveFotoUrl } from '@/lib/attendancePhotoUrl';
+import { attendancePhotoUrls } from '@/lib/attendancePhotoUrl';
 import { friendlyError, friendlyCaught } from '@/lib/errorMessage';
 
 function currentMonthValue() {
@@ -118,31 +118,7 @@ export default function RekapDetailPage() {
     setEmp(empRes.data || null);
     setRows(attRes.data || []);
 
-    // Foto bisa dua jenis: 'drive:<id>' (baru, dilayani lewat /api/attendance/foto/<id>)
-    // atau path Supabase Storage (foto lama, belum dimigrasi -> signed URL seperti dulu).
-    const map = {};
-    const legacyPaths = [];
-    (attRes.data || []).forEach((r) => {
-      [r.foto_clock_in_url, r.foto_clock_out_url].forEach((v) => {
-        if (!v) return;
-        if (isDriveRef(v)) {
-          const url = driveFotoUrl(v);
-          if (url) map[v] = url;
-        } else {
-          legacyPaths.push(v);
-        }
-      });
-    });
-
-    if (legacyPaths.length > 0) {
-      const { data: signed } = await supabase.storage
-        .from('attendance-photos')
-        .createSignedUrls(legacyPaths, 60 * 60);
-      (signed || []).forEach((s) => {
-        if (s?.signedUrl && s?.path) map[s.path] = s.signedUrl;
-      });
-    }
-    setPhotoUrls(map);
+    setPhotoUrls(attendancePhotoUrls(attRes.data));
 
     setLoading(false);
   }, [supabase, employeeId, monthValue]);

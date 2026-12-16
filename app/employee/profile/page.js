@@ -35,6 +35,10 @@ const inputClass =
   'border border-[#E0E0E0] px-3 py-2 text-sm text-black bg-white focus:outline-none focus:border-madael-red transition-colors w-full';
 const labelClass = 'block text-xs text-[#6B6B6B] mb-1';
 
+// Foto dilayani server (GET /api/profile/foto-referensi) untuk pemiliknya saja.
+// `v` hanya supaya <img> memuat ulang saat foto diganti; server mengabaikannya.
+const urlFotoReferensi = (path) => `/api/profile/foto-referensi?v=${encodeURIComponent(path)}`;
+
 export default function ProfilePage() {
   const supabase = createClient();
 
@@ -52,7 +56,7 @@ export default function ProfilePage() {
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
   // --- Foto referensi wajah (dipakai Absensi untuk verifikasi otomatis) ---
-  const [photoUrl, setPhotoUrl] = useState(null); // signed URL buat preview
+  const [photoUrl, setPhotoUrl] = useState(null); // URL preview foto referensi
   const [showCamera, setShowCamera] = useState(false);
   const [photoSaving, setPhotoSaving] = useState(false);
   const [photoError, setPhotoError] = useState(null);
@@ -84,12 +88,7 @@ export default function ProfilePage() {
     setEmployeeId(emp.id);
     setEmployeeName(emp.nama || '');
 
-    if (emp.foto_referensi_url) {
-      const { data: signed } = await supabase.storage
-        .from('employee-photos')
-        .createSignedUrl(emp.foto_referensi_url, 60 * 60);
-      setPhotoUrl(signed?.signedUrl || null);
-    }
+    if (emp.foto_referensi_url) setPhotoUrl(urlFotoReferensi(emp.foto_referensi_url));
 
     // Data HR (rekening, NPWP, BPJS, dll.) diambil lewat API route yang memilih
     // baris dari sesi dan membatasi kolomnya — bukan select langsung dari browser.
@@ -160,9 +159,7 @@ export default function ProfilePage() {
       const res = await fetch('/api/profile/foto-referensi', { method: 'POST', body: formData });
       const body = await readUploadJson(res, 'Gagal menyimpan foto referensi.');
 
-      // Path ditentukan server (bukan dari klien); dipakai hanya untuk preview.
-      const { data: signed } = await supabase.storage.from('employee-photos').createSignedUrl(body.path, 60 * 60);
-      setPhotoUrl(signed?.signedUrl || null);
+      setPhotoUrl(urlFotoReferensi(body.path));
       setPhotoSuccess(true);
       setShowCamera(false);
     } catch (err) {
