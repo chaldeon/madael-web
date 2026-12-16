@@ -40,6 +40,8 @@ export default function Navbar() {
           alt="Madael Consult"
           width={32}
           height={32}
+          // Navbar juga tampil di /employee/login, yang tidak dibatasi.
+          draggable={pathname.startsWith('/employee') ? undefined : false}
           className="object-contain"
         />
         <span className="text-[15px] font-semibold text-black tracking-[-0.01em] whitespace-nowrap">

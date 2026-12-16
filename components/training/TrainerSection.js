@@ -30,6 +30,7 @@ export default function TrainerSection() {
               alt="Mangara Tua Sidabutar"
               width={128}
               height={128}
+              draggable={false}
               className="w-32 h-32 shrink-0 rounded-full object-cover bg-[#F4F4F4] border border-[#E0E0E0]"
             />
             <div className="flex-[1_1_260px] flex flex-col gap-2">

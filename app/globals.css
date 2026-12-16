@@ -36,3 +36,23 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+/* Pembatasan halaman publik — atribut data-guard dipasang components/PublicGuard.js
+   dan dilepas di /employee, jadi cetak slip/dokumen karyawan tidak terpengaruh. */
+html[data-guard] body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+html[data-guard] :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+@media print {
+  html[data-guard] body {
+    display: none !important;
+  }
+}
