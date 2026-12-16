@@ -65,6 +65,7 @@ export default function GallerySection() {
                   src={item.src}
                   alt={pick(item.alt, lang)}
                   fill
+                  draggable={false}
                   sizes={
                     item.size === 'big'
                       ? '(min-width: 768px) 740px, 100vw'

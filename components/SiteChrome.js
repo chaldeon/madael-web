@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import WAButton from './WAButton';
+import PublicGuard from './PublicGuard';
 
 export default function SiteChrome({ children }) {
   const pathname = usePathname();
@@ -15,6 +16,8 @@ export default function SiteChrome({ children }) {
 
   return (
     <>
+      {/* Menentukan sendiri halaman mana yang dibatasi (semua /employee bebas). */}
+      <PublicGuard />
       {!isEmployeeApp && <Navbar />}
       <main className="flex-1">{children}</main>
       <Footer />

@@ -46,6 +46,8 @@ export default function GalleryVideo({ src, poster, duration, caption, className
           autoPlay
           playsInline
           preload="none"
+          controlsList="nodownload"
+          disablePictureInPicture
           tabIndex={0}
           className="absolute inset-0 h-full w-full object-contain bg-black"
         />
