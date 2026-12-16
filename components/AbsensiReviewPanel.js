@@ -17,7 +17,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { similarityPercent } from '@/lib/faceVerification';
 import { fetchAllRows } from '@/lib/fetchAllRows';
-import { resolveAttendancePhotoUrls } from '@/lib/attendancePhotoUrl';
+import { attendancePhotoUrls } from '@/lib/attendancePhotoUrl';
 import { findDescriptorAnomalies, pickSample, SAMPEL_AUDIT_JUMLAH } from '@/lib/attendanceFaceAudit';
 import LoadingState from '@/components/LoadingState';
 import ErrorState from '@/components/ErrorState';
@@ -162,13 +162,8 @@ export default function AbsensiReviewPanel({ supabase }) {
     if (result.error) return gagal(result.error);
 
     const list = (result.data || []).slice().sort((a, b) => (a.tanggal < b.tanggal ? 1 : a.tanggal > b.tanggal ? -1 : 0));
-    const urls = await resolveAttendancePhotoUrls(
-      supabase,
-      list.flatMap((r) => [r.foto_clock_in_url, r.foto_clock_out_url])
-    );
-
     setAnomalies(anomalyMap);
-    setPhotoUrls(urls);
+    setPhotoUrls(attendancePhotoUrls(list));
     setRows(list);
     setLoading(false);
   }, [supabase, monthValue, mode, sampelNonce]);

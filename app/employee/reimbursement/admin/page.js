@@ -265,12 +265,13 @@ export default function ReimbursementAdminPage() {
 
   const handleViewBukti = async (row) => {
     if (!row.bukti_path) return;
-    const { data, error } = await supabase.storage.from('reimbursement-bukti').createSignedUrl(row.bukti_path, 60 * 5);
-    if (error || !data?.signedUrl) {
-      setToast({ type: 'error', message: 'Gagal membuka bukti: ' + friendlyError(error, 'terjadi kesalahan.') });
+    const res = await fetch(`/api/reimbursement/${row.id}/bukti`).catch(() => null);
+    const body = await res?.json().catch(() => null);
+    if (!res?.ok || !body?.url) {
+      setToast({ type: 'error', message: 'Gagal membuka bukti: ' + (body?.error || 'terjadi kesalahan.') });
       return;
     }
-    window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+    window.open(body.url, '_blank', 'noopener,noreferrer');
   };
 
   if (status === 'loading') {
