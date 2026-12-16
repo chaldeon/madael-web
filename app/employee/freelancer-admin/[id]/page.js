@@ -258,6 +258,25 @@ export default function DetailFreelancerPage() {
         </div>
       </form>
 
+      {/* Hanya superadmin: server hanya mengirim kedua nilai ini untuk pemanggil berflag
+          superadmin, jadi untuk akun lain kartu ini tidak dirender sama sekali. */}
+      {freelancer.hubungan_kerja && freelancer.peran && (
+        <div className="bg-white border border-[#E0E0E0] p-6 mt-6">
+          <h2 className="text-sm font-medium text-black mb-3">Hubungan Kerja</h2>
+          <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
+            <div>
+              <dt className="text-xs font-medium text-[#6B6B6B] mb-1">Jenis hubungan kerja</dt>
+              <dd className="text-sm text-black">{freelancer.hubungan_kerja}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-[#6B6B6B] mb-1">Peran</dt>
+              <dd className="text-sm text-black">{freelancer.peran}</dd>
+            </div>
+          </dl>
+          <p className="text-xs text-[#9A9A9A] mt-4">Hanya terlihat oleh superadmin dan pemilik akun.</p>
+        </div>
+      )}
+
       <div className="bg-white border border-[#E0E0E0] p-6 mt-6">
         <h2 className="text-sm font-medium text-black mb-1">Kode Referral</h2>
         {freelancer.referral_code ? (

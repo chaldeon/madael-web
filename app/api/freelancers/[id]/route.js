@@ -9,7 +9,7 @@ import {
   peringatanBan,
   ambilStatusAgreement,
 } from '@/lib/freelancerAdminServer';
-import { muatKelengkapanProfil } from '@/lib/freelancerProfile';
+import { muatKelengkapanProfil, FREELANCER_HUBUNGAN_KERJA, FREELANCER_PERAN } from '@/lib/freelancerProfile';
 import { logActivity } from '@/lib/activityLog';
 import { friendlyError } from '@/lib/errorMessage';
 
@@ -17,7 +17,9 @@ import { friendlyError } from '@/lib/errorMessage';
 // agreementStatus: status baris Agreement; null = belum tersedia (tidak ada baris).
 // profileComplete: HANYA indikator profil lengkap (true/false; null = tidak diketahui)
 // dari muatKelengkapanProfil; nilai rekening/NPWP/NIK tidak pernah dikirim ke browser Tim.
-function untukBrowser(row, agreementStatus = null, profileComplete = null) {
+// isSuperadmin: `hubungan_kerja` dan `peran` (nilai tetap, FRE-Q-25) hanya disertakan
+// untuk pemanggil berflag superadmin; untuk yang lain kuncinya tidak ada sama sekali.
+function untukBrowser(row, agreementStatus = null, profileComplete = null, isSuperadmin = false) {
   const { cv_url, auth_user_id, ...rest } = row;
   return {
     ...rest,
@@ -25,6 +27,7 @@ function untukBrowser(row, agreementStatus = null, profileComplete = null) {
     has_account: !!auth_user_id,
     agreement_status: agreementStatus,
     profile_complete: profileComplete,
+    ...(isSuperadmin ? { hubungan_kerja: FREELANCER_HUBUNGAN_KERJA, peran: FREELANCER_PERAN } : {}),
   };
 }
 
@@ -64,6 +67,7 @@ export async function GET(request, { params }) {
     const admin = createAdminClient();
     const gate = await gerbangFreelancerAdmin(admin);
     if (gate.error) return jsonError(gate.error, gate.status);
+    const isSuperadmin = !!gate.emp.is_superadmin;
 
     const { data: row, error } = await admin
       .from('freelancers')
@@ -93,7 +97,10 @@ export async function GET(request, { params }) {
       return jsonError(profilError.message || 'Gagal memuat kelengkapan profil.', 500);
     }
 
-    return NextResponse.json({ freelancer: untukBrowser(row, statusAgreement, profilLengkap) }, { status: 200 });
+    return NextResponse.json(
+      { freelancer: untukBrowser(row, statusAgreement, profilLengkap, isSuperadmin) },
+      { status: 200 }
+    );
   } catch (err) {
     console.error('GET /api/freelancers/[id] error:', err);
     return jsonError('Terjadi kesalahan server.', 500);
@@ -165,7 +172,8 @@ export async function PATCH(request, { params }) {
           freelancer: untukBrowser(
             same,
             await statusAgreementUntukPatch(admin, id),
-            await profilLengkapUntukPatch(admin, id)
+            await profilLengkapUntukPatch(admin, id),
+            !!emp.is_superadmin
           ),
           tidakBerubah: true,
         },
@@ -232,7 +240,8 @@ export async function PATCH(request, { params }) {
         freelancer: untukBrowser(
           updated,
           await statusAgreementUntukPatch(admin, id),
-          await profilLengkapUntukPatch(admin, id)
+          await profilLengkapUntukPatch(admin, id),
+          !!emp.is_superadmin
         ),
         ...(warning ? { warning } : {}),
       },
