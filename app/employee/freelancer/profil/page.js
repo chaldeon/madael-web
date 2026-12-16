@@ -13,14 +13,8 @@ import CaraKerjaPanel from '@/components/freelancer/CaraKerjaPanel';
 import { useFreelancerShell } from '@/components/freelancer/FreelancerShellContext';
 import { freelancerStatusLabel } from '@/lib/freelancerModules';
 import { AGREEMENT_STATUS_LABEL } from '@/lib/freelancerAgreementConfig';
-import { PROFILE_PAYMENT_LABEL } from '@/lib/freelancerProfile';
+import { PROFILE_PAYMENT_LABEL, FREELANCER_HUBUNGAN_KERJA, FREELANCER_PERAN } from '@/lib/freelancerProfile';
 import { evaluasiGate } from '@/lib/freelancerGate';
-
-// Nilai tetap untuk akun Freelancer (FRE-Q-25: nilai pilihan belum diputuskan;
-// ubah di sini bila diputuskan lain). Hanya tampil di halaman milik Freelancer
-// sendiri; tampilan untuk Tim/superadmin belum termasuk lingkup halaman ini.
-const HUBUNGAN_KERJA = 'Freelance';
-const PERAN = 'Rekruter';
 
 const cardClass = 'bg-white border border-[#E0E0E0] p-6 mt-6';
 
@@ -206,8 +200,8 @@ export default function FreelancerProfilPage() {
                     <Baris label="Alamat" value={account.alamat} />
                     <Baris label="Tanggal bergabung" value={formatTanggal(account.tanggal_bergabung)} />
                     <Baris label="Status akun" value={freelancerStatusLabel(account.status)} />
-                    <Baris label="Jenis hubungan kerja" value={HUBUNGAN_KERJA} />
-                    <Baris label="Peran" value={PERAN} />
+                    <Baris label="Jenis hubungan kerja" value={FREELANCER_HUBUNGAN_KERJA} />
+                    <Baris label="Peran" value={FREELANCER_PERAN} />
                   </dl>
                   <p className="text-xs text-[#9A9A9A] mt-4">
                     Data akun tidak dapat diubah dari sini. Hubungi Tim Internal Madael bila ada yang perlu diperbarui.
