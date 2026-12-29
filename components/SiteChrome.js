@@ -14,6 +14,9 @@ export default function SiteChrome({ children }) {
   // numpuk/overlap satu sama lain begitu user login.
   const isEmployeeApp = pathname.startsWith('/employee') && pathname !== '/employee/login';
 
+  // Demo payroll regional punya header sendiri dan perlu bisa dicetak.
+  if (pathname.startsWith('/payroll-demo')) return <main className="flex-1">{children}</main>;
+
   return (
     <>
       {/* Menentukan sendiri halaman mana yang dibatasi (semua /employee bebas). */}
